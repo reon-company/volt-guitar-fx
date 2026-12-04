@@ -1,0 +1,169 @@
+{
+  "status": "PASS",
+  "source_commit": "3ed2de14b0d91b2a87b8259deb2be5c26589860f",
+  "workflow_run": "https://github.com/reon-company/volt-guitar-fx/actions/runs/47344855275",
+  "files": [
+    {
+      "name": "VOLT_Guitar_FX_App_macOS_Universal_v0.3.0.zip",
+      "bytes": 7553750,
+      "sha256": "bfc402fafdac5c0ada1b0bffe0d0e85227b29ab4c94915f676f0c491f755842c"
+    },
+    {
+      "name": "VOLT_Guitar_FX_macOS_Universal_v0.3.0.zip",
+      "bytes": 20465057,
+      "sha256": "9f4e1d94234f4b19848fbc05c6c3b7ad85ab19fa94704d39ac3e6c08a0751e50"
+    }
+  ],
+  "bundles": {
+    "VST3": {
+      "executable_entry": "VOLT-Guitar-FX-macOS/VOLT Guitar FX.vst3/Contents/MacOS/VOLT Guitar FX",
+      "executable_bytes": 17931456,
+      "zip_unix_mode": "0o100755",
+      "bundle_identifier": "audio.volt.guitarfx",
+      "short_version": "0.3.0",
+      "bundle_version": "0.3.0",
+      "minimum_macos": null,
+      "fat_header_64_bit": false,
+      "architectures": [
+        {
+          "architecture": "x86_64",
+          "cpu_type": "0x1000007",
+          "cpu_subtype": "0x3",
+          "offset": 16384,
+          "bytes": 9163376,
+          "alignment_power": 14,
+          "mach_o_filetype": 8,
+          "load_commands": 39,
+          "code_signature_commands": [
+            {
+              "offset": 9074192,
+              "bytes": 89184
+            }
+          ],
+          "sha256": "05ad201157bdf41a75ca78dc350286f41bcc374f1e607da1e6174700067c69c3"
+        },
+        {
+          "architecture": "arm64",
+          "cpu_type": "0x100000c",
+          "cpu_subtype": "0x0",
+          "offset": 9191424,
+          "bytes": 8740032,
+          "alignment_power": 14,
+          "mach_o_filetype": 8,
+          "load_commands": 39,
+          "code_signature_commands": [
+            {
+              "offset": 8654144,
+              "bytes": 85888
+            }
+          ],
+          "sha256": "39a20d4e72aff92e19033d4436226e9406662d12febbd8121ea14c6d4d27cf8a"
+        }
+      ],
+      "sha256": "b8d5110a6b40a299c1bb46d55461379b65a520ad55befd8531859c2b610290a1"
+    },
+    "AU": {
+      "executable_entry": "VOLT-Guitar-FX-macOS/VOLT Guitar FX.component/Contents/MacOS/VOLT Guitar FX",
+      "executable_bytes": 17354592,
+      "zip_unix_mode": "0o100755",
+      "bundle_identifier": "audio.volt.guitarfx",
+      "short_version": "0.3.0",
+      "bundle_version": "0.3.0",
+      "minimum_macos": null,
+      "fat_header_64_bit": false,
+      "architectures": [
+        {
+          "architecture": "x86_64",
+          "cpu_type": "0x1000007",
+          "cpu_subtype": "0x3",
+          "offset": 16384,
+          "bytes": 8870384,
+          "alignment_power": 14,
+          "mach_o_filetype": 8,
+          "load_commands": 40,
+          "code_signature_commands": [
+            {
+              "offset": 8783472,
+              "bytes": 86912
+            }
+          ],
+          "sha256": "b4f777e23484a151853cd1df3ed36514dd721c59f7bd0adb2295fa8c60ff061b"
+        },
+        {
+          "architecture": "arm64",
+          "cpu_type": "0x100000c",
+          "cpu_subtype": "0x0",
+          "offset": 8896512,
+          "bytes": 8458080,
+          "alignment_power": 14,
+          "mach_o_filetype": 8,
+          "load_commands": 40,
+          "code_signature_commands": [
+            {
+              "offset": 8374368,
+              "bytes": 83712
+            }
+          ],
+          "sha256": "be8ed47cf4139fff5d3ce14d76e5fe8869b0de76573e334eaa075d625e05c4a2"
+        }
+      ],
+      "sha256": "a69def2d6d7771d0a919eb2730ed0c6130987edb981374761c779cf7bda1abf8"
+    },
+    "Standalone": {
+      "executable_entry": "VOLT-Guitar-FX-macOS/VOLT Guitar FX.app/Contents/MacOS/VOLT Guitar FX",
+      "executable_bytes": 21130384,
+      "zip_unix_mode": "0o100755",
+      "bundle_identifier": "audio.volt.guitarfx",
+      "short_version": "0.3.0",
+      "bundle_version": "0.3.0",
+      "minimum_macos": null,
+      "fat_header_64_bit": false,
+      "architectures": [
+        {
+          "architecture": "x86_64",
+          "cpu_type": "0x1000007",
+          "cpu_subtype": "0x3",
+          "offset": 16384,
+          "bytes": 10843488,
+          "alignment_power": 14,
+          "mach_o_filetype": 2,
+          "load_commands": 42,
+          "code_signature_commands": [
+            {
+              "offset": 10741280,
+              "bytes": 102208
+            }
+          ],
+          "sha256": "8c861d337c8d97febfe4d49c7efa6cf5c3e5b0b90d76deb65274af84cf38b74f"
+        },
+        {
+          "architecture": "arm64",
+          "cpu_type": "0x100000c",
+          "cpu_subtype": "0x0",
+          "offset": 10862592,
+          "bytes": 10267792,
+          "alignment_power": 14,
+          "mach_o_filetype": 2,
+          "load_commands": 42,
+          "code_signature_commands": [
+            {
+              "offset": 10170064,
+              "bytes": 97728
+            }
+          ],
+          "sha256": "f1d8780704b6cf70e7fe6014c6b8b4410c7d8de37405dc6edccc5d929f7d4caa"
+        }
+      ],
+      "sha256": "10be6f1af430aa47e488de9a460b988fd6451a585438737d541cf451f08a2f5b"
+    }
+  },
+  "app_only_matches_full_distribution": true,
+  "diagnostics_artifact": {
+    "id": 15847517635,
+    "bytes": 28597326,
+    "sha256": "0b66515071d23a08d4b354c6d6696dbafcc9f68594a5526302d8b88884327bca"
+  },
+  "signature_validation": "macOS codesign verification passed in workflow; local parser checked signature-command presence only",
+  "intel_execution": "Not performed; x86_64 slices cross-compiled and structurally verified",
+  "personal_mac_installation": "Not performed; installation validated in the build runner account"
+}

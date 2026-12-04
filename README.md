@@ -4,7 +4,7 @@
 
 VOLT Guitar FX v0.3.0은 앱 자체에서 기타 입력·이펙트·튜너·오디오 출력을 처리하는 네이티브 macOS 앱입니다. **VOLT Guitar FX.app만 실행하면 연주할 수 있으며 Audition, Logic Pro 등의 별도 프로그램이 필요하지 않습니다.** 모노 기타 입력을 스테레오로 출력하고, DAW에서 사용할 VST3·AU 형식도 함께 구성합니다. Marshall JCM800, Mesa Dual Rectifier, Two-Rock Classic Reverb 성향의 앰프와 TS9·Centaur·RAT 성향의 드라이브를 조합합니다. **TS9·Centaur·RAT를 동시에 켜고 연결 순서를 바꾸는 직렬 페달 체인**을 사용할 수 있습니다.
 
-버전별 Universal 빌드·테스트·설치·AU 검증 결과와 실제 확인 범위는 [검증 기록](docs/VALIDATION.md)에 표시합니다.
+**[v0.3.0 macOS Universal 빌드 #5](https://github.com/reon-company/volt-guitar-fx/actions/runs/47344855275)가 성공했습니다.** VST3·AU·독립 앱의 arm64+x86_64 번들을 생성하고, Apple Silicon에서 3개 테스트 suite·ad-hoc 서명 검사·빌드 계정 설치·Apple AU 검증을 통과했습니다. 검사 수치, 전달 파일 해시와 실제 확인 범위는 [검증 기록](docs/VALIDATION.md)에 표시합니다.
 
 저장소에는 C++17/JUCE 소스를 보관합니다. GitHub Actions의 완성된 macOS 빌드에서는 **앱 전용 ZIP**과 **VST3·AU를 포함한 전체 ZIP**을 구분합니다. 이미 빌드된 앱을 사용하는 데에는 CMake나 Xcode가 필요하지 않습니다.
 
