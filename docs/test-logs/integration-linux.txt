@@ -1,0 +1,6 @@
+PASS Factory programs and host parameter contract
+PASS Bus routing, zero blocks, latency and bypass
+PASS DAW binary state roundtrip and invalid-state preservation
+PASS User presets, locale parsing and invalid-file preservation
+PASS Native editor attachments and responsive layout
+1394 assertions, 0 failed sections

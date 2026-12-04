@@ -1,0 +1,9 @@
+PASS  bypass: 32-sample unity-aligned mono/stereo at 44.1/48/96/192 kHz
+PASS  variable blocks and reset
+PASS  7 factory presets across 4 sample rates
+PASS  noise gate suppression and cabinet high-cut response
+PASS  stereo echo, feedback and reverb tail
+PASS  invalid input, parameter extremes, and fault recovery
+PASS  realtime callback and setParameters: zero allocations
+PASS  bypass transition converges exactly
+PASS  52 checks; 5s stereo/48kHz rendered in 0.320s (15.6x realtime, this machine only)

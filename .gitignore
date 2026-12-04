@@ -1,0 +1,9 @@
+/build/
+/dist/
+/JUCE/
+/.cache/
+.DS_Store
+*.user
+*.xcuserstate
+xcuserdata/
+

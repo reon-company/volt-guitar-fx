@@ -1,0 +1,9 @@
+VOLT Guitar FX - synthesized test phrase
+
+These WAV files use a computer-synthesized plucked-string input, not a recorded electric guitar.
+00 is the identical dry source. 01-04 run that source through the actual shared C++ DSP engine
+and the corresponding factory preset, at 48 kHz / stereo / PCM16.
+Wet files retain each preset's output level; they are not loudness normalized.
+The effects path has 32 samples of declared FIR latency (about 0.67 ms at 48 kHz).
+The final seconds let the delay/reverb tail decay. Real pickup/audio-interface recordings
+and DAW listening tests on macOS are still needed to judge the final playing experience.

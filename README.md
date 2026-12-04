@@ -86,9 +86,13 @@ brew install cmake
 
 ## 소리 예제
 
-`demo-audio/`의 WAV 5개는 동일한 합성 plucked-string 입력으로 만든 dry/클린/크런치/리드/앰비언트 비교입니다. 각각 12초, 48kHz, 스테레오 PCM16입니다. **실제 기타 연주 녹음이 아닙니다.** 각 프리셋의 출력 레벨을 유지해 렌더했으며, 청감상 음량을 동일하게 맞춘 비교는 아닙니다.
+`tests/render_demo.cpp`는 동일한 합성 plucked-string 입력으로 dry/클린/크런치/리드/앰비언트 WAV 5개를 생성합니다. 각각 12초, 48kHz, 스테레오 PCM16입니다. **실제 기타 연주 녹음이 아닙니다.** 각 프리셋의 출력 레벨을 유지하며, 청감상 음량을 동일하게 맞춘 비교는 아닙니다. 생성된 WAV는 Git 저장소에 포함하지 않습니다.
 
-재생성하려면 빌드 후 `volt_render_demo`에 출력 폴더를 전달합니다.
+생성하려면 Mac 빌드 후 다음 명령을 실행합니다.
+
+```bash
+build/macos/volt_render_demo demo-audio
+```
 
 ## 프로젝트 구조
 
@@ -102,7 +106,7 @@ Source/
 tests/                  DSP·플러그인 검증 및 오디오 렌더러
 scripts/                macOS 빌드·설치·검증
 docs/                   빌드 안내·검증 기록·화면
-demo-audio/             합성 테스트 신호를 사용한 톤 예제
+demo-audio/             합성 테스트 신호·생성되는 톤 예제 설명
 .github/workflows/      macOS Universal 자동 빌드 정의
 ```
 
