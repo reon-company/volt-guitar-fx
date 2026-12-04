@@ -56,6 +56,11 @@ install_bundle "VOLT Guitar FX.vst3" "$HOME/Library/Audio/Plug-Ins/VST3"
 install_bundle "VOLT Guitar FX.component" "$HOME/Library/Audio/Plug-Ins/Components"
 install_bundle "VOLT Guitar FX.app" "$HOME/Applications"
 
+# Refresh this user's Audio Unit registry after installing the new component.
+# Restarting the registrar leaves installed plug-ins and their caches intact.
+touch "$HOME/Library/Audio/Plug-Ins/Components"
+/usr/bin/killall -9 -u "$(id -un)" AudioComponentRegistrar 2>/dev/null || true
+
 if [[ "$did_backup" == 1 ]]; then echo "Previous version backup: $backup_dir"; fi
 echo
 echo "Restart your DAW and rescan plug-ins."

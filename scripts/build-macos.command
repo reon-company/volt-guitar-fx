@@ -62,6 +62,9 @@ done
 cp "$project_dir/scripts/install-macos.command" "$staging_dir/Install.command"
 cp "$project_dir/scripts/validate-macos.command" "$staging_dir/Validate.command"
 cp "$project_dir/docs/BUILD_MACOS.md" "$staging_dir/BUILD_MACOS.md"
+if [[ -f "$project_dir/docs/INSTALL_MACOS.md" ]]; then
+    cp "$project_dir/docs/INSTALL_MACOS.md" "$staging_dir/INSTALL_MACOS.md"
+fi
 if [[ -f "$project_dir/README.md" ]]; then
     cp "$project_dir/README.md" "$staging_dir/README.md"
 fi

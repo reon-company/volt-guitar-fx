@@ -1,6 +1,17 @@
 # VOLT Guitar FX — macOS 빌드·설치
 
-이 프로젝트는 실제 오디오를 처리하는 C++ 플러그인입니다. 기본 macOS 빌드는 Apple Silicon과 Intel을 함께 포함한 Universal 바이너리이며 VST3, AU, 단독 앱을 생성합니다. 이 문서는 빌드 방법을 설명하며, 실행되지 않은 macOS 호스트 검증을 완료된 것으로 표시하지 않습니다. 실제 확인 결과는 프로젝트의 검증 기록을 참고하세요.
+이 프로젝트는 실제 오디오를 처리하는 C++ 플러그인입니다. 기본 macOS 빌드는 Apple Silicon과 Intel을 함께 포함한 Universal 바이너리이며 VST3, AU, 단독 앱을 생성합니다. 저장소에는 소스를 보관하고, 성공한 GitHub Actions 빌드는 설치할 수 있는 ZIP을 제공합니다. 실제 확인 결과는 [프로젝트 검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
+
+## 완성된 ZIP을 받은 경우 — 빌드 없이 설치
+
+이미 빌드된 ZIP에는 **CMake, Xcode, Apple Command Line Tools가 필요하지 않습니다.** 아래 1절부터의 개발 도구 준비와 빌드 과정은 소스에서 직접 빌드할 때만 진행합니다.
+
+1. [저장소 Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 성공한 **Build macOS VST3 AU and Standalone** 실행의 **VOLT-Guitar-FX-macOS-universal** 아티팩트를 내려받습니다.
+2. 다운로드한 아티팩트 ZIP을 풀고, 안에 있는 `VOLT-Guitar-FX-macOS.zip`도 풉니다. 최종 폴더 안에 세 가지 번들과 `Install.command`, `Validate.command`가 있습니다.
+3. DAW를 종료한 후 `Install.command`를 실행합니다. 터미널에 `bash`와 공백을 입력하고 해당 파일을 끌어 놓은 다음 Return을 눌러도 됩니다.
+4. 설치 후 `Validate.command`를 같은 방식으로 실행하면 설치된 번들의 서명·아키텍처와 AU를 검사합니다. DAW를 다시 열고 플러그인을 검색합니다.
+
+설치 위치와 오디오 연결은 아래 3절 또는 [완성 ZIP 설치·사용 안내](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/INSTALL_MACOS.md)에 있습니다. ZIP 안의 단독 앱은 `~/Applications/VOLT Guitar FX.app`에 설치됩니다. Universal 빌드의 실행 대상은 macOS 11 이상이며, ad-hoc 서명된 빌드에는 Apple Developer ID 서명과 공증이 포함되지 않습니다.
 
 ## 1. 준비
 
@@ -13,7 +24,7 @@ JUCE는 **8.0.17-security**의 커밋 `dabd5ad13cd869cba41046947fffc8e5ce5cd662`
 
 ## 2. 한 번에 빌드하기
 
-압축을 풀고 `VoltGuitarFX` 프로젝트 폴더에서 터미널을 엽니다.
+소스 저장소를 내려받은 다음 `CMakeLists.txt`가 있는 프로젝트 최상위 폴더에서 터미널을 엽니다.
 
 ```bash
 bash scripts/build-macos.command
@@ -93,7 +104,7 @@ AU만 따로 확인하려면:
 
 ## 5. GitHub Actions 자동 빌드
 
-프로젝트를 본인 GitHub 저장소에 올린 경우 `.github/workflows/build-macos.yml`을 사용할 수 있습니다. 워크플로는 macOS runner에서 두 CPU 아키텍처를 빌드하고 DSP 테스트, 설치, AU 검증을 수행한 뒤 ZIP을 Artifacts로 보관합니다. 이 파일을 포함했다는 것만으로 워크플로가 실행되거나 통과한 상태는 아닙니다.
+저장소의 `.github/workflows/build-macos.yml`이 자동 빌드를 정의합니다. 워크플로는 macOS runner에서 두 CPU 아키텍처를 빌드하고 DSP·플러그인 통합 테스트, 설치, AU 검증을 수행한 뒤 ZIP을 Artifacts로 보관합니다. 각 실행의 성공 여부는 [Actions 실행 기록](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 확인할 수 있습니다.
 
 수동 실행 경로는 저장소 **Actions → Build macOS VST3 AU and Standalone → Run workflow**입니다. 자동 빌드는 해당 저장소의 `main` 또는 `master` push와 pull request에도 연결되어 있습니다. 배포용 비밀키나 인증서는 필요하지 않습니다. 결과물은 ad-hoc 서명된 개발용 빌드입니다.
 

@@ -47,6 +47,7 @@ jobs:
             macos-build.log
             build/macos/auval.log
             build/macos/Testing/Temporary/LastTest.log
+            dist/VOLT-Guitar-FX-macOS.zip
           if-no-files-found: warn
           retention-days: 14
 

@@ -4,9 +4,20 @@
 
 기타 입력을 받아 드라이브·앰프·캐비닛·공간계를 처리하는 C++17/JUCE 프로젝트입니다. 네이티브 플러그인 화면, DSP, DAW 자동화 및 상태 저장, 사용자 프리셋, macOS 빌드·설치 스크립트를 포함합니다.
 
-**이 배포물은 소스 프로젝트입니다. macOS에서 빌드하면 `.vst3`, `.component`, `.app`가 생성됩니다. 미리 컴파일한 macOS 바이너리는 들어 있지 않습니다.** Linux에서 수행한 검증과 macOS에서 남아 있는 확인은 [검증 기록](docs/VALIDATION.md)에 구분했습니다.
+저장소에는 소스 프로젝트를 보관합니다. **GitHub Actions에서 성공한 macOS 빌드는 Apple Silicon·Intel Universal ZIP을 제공합니다.** ZIP에는 `.vst3`, `.component`, `.app`와 설치·검증 스크립트가 들어 있으며, 이미 빌드된 ZIP을 사용하는 데에는 CMake나 Xcode가 필요하지 않습니다. 확인한 빌드·테스트 범위는 [검증 기록](docs/VALIDATION.md)에 표시합니다.
 
-## 빠른 시작
+## 빠른 시작 — 완성된 ZIP 설치
+
+1. [GitHub Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 성공한 **Build macOS VST3 AU and Standalone** 실행을 엽니다.
+2. **Artifacts → VOLT-Guitar-FX-macOS-universal**을 내려받고 압축을 풉니다. 그 안의 `VOLT-Guitar-FX-macOS.zip`도 풀면 VST3·AU·단독 앱과 `Install.command`, `Validate.command`가 들어 있는 폴더가 생깁니다.
+3. DAW를 종료하고 해당 폴더의 `Install.command`를 실행합니다. 터미널에서는 `bash` 뒤에 한 칸을 띄운 후 `Install.command`를 끌어 놓고 Return을 누르면 됩니다.
+4. DAW를 다시 열어 플러그인을 검색합니다. 제조사는 **VOLT Audio**, 이름은 **VOLT Guitar FX**입니다. Logic Pro·GarageBand에서는 AU를 사용합니다.
+
+설치 대상은 현재 사용자의 플러그인 폴더와 `~/Applications`이며 관리자 권한은 필요하지 않습니다. 실행 대상은 macOS 11 이상으로 설정되어 있고, 빌드는 ad-hoc 서명되어 있습니다. Apple Developer ID 서명과 공증은 포함하지 않습니다.
+
+처음 연결하는 방법, 설치 경로, AU 검사와 단독 앱의 입력 음소거 해제는 [완성 ZIP 설치·사용 안내](docs/INSTALL_MACOS.md)에 있습니다. 다운로드한 ZIP이 이미 있다면 3번부터 진행합니다.
+
+## 소스에서 직접 빌드하기
 
 Mac에 Apple Command Line Tools와 CMake 3.22 이상이 준비되어 있다면, 이 폴더에서 다음 명령을 실행합니다.
 
