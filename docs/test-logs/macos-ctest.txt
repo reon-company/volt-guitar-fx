@@ -1,0 +1,48 @@
+Start testing: Dec 04 12:10 UTC
+----------------------------------------------------------
+1/2 Testing: volt_dsp_tests
+1/2 Test: volt_dsp_tests
+Command: "/Users/runner/work/volt-guitar-fx/volt-guitar-fx/build/macos/volt_dsp_tests"
+Directory: /Users/runner/work/volt-guitar-fx/volt-guitar-fx/build/macos
+"volt_dsp_tests" start time: Dec 04 12:10 UTC
+Output:
+----------------------------------------------------------
+PASS  bypass: 32-sample unity-aligned mono/stereo at 44.1/48/96/192 kHz
+PASS  variable blocks and reset
+PASS  7 factory presets across 4 sample rates
+PASS  noise gate suppression and cabinet high-cut response
+PASS  stereo echo, feedback and reverb tail
+PASS  invalid input, parameter extremes, and fault recovery
+PASS  realtime callback and setParameters: zero allocations
+PASS  bypass transition converges exactly
+PASS  52 checks; 5s stereo/48kHz rendered in 0.314s (15.9x realtime, this machine only)
+<end of output>
+Test time =   2.13 sec
+----------------------------------------------------------
+Test Passed.
+"volt_dsp_tests" end time: Dec 04 12:10 UTC
+"volt_dsp_tests" time elapsed: 00:00:02
+----------------------------------------------------------
+
+2/2 Testing: volt_plugin_tests
+2/2 Test: volt_plugin_tests
+Command: "/Users/runner/work/volt-guitar-fx/volt-guitar-fx/build/macos/volt_plugin_tests"
+Directory: /Users/runner/work/volt-guitar-fx/volt-guitar-fx/build/macos
+"volt_plugin_tests" start time: Dec 04 12:10 UTC
+Output:
+----------------------------------------------------------
+PASS Factory programs and host parameter contract
+PASS Bus routing, zero blocks, latency and bypass
+PASS DAW binary state roundtrip and invalid-state preservation
+PASS User presets, locale parsing and invalid-file preservation
+PASS Native editor attachments and responsive layout
+1386 assertions, 0 failed sections
+<end of output>
+Test time =   0.28 sec
+----------------------------------------------------------
+Test Passed.
+"volt_plugin_tests" end time: Dec 04 12:10 UTC
+"volt_plugin_tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 04 12:10 UTC

@@ -4,6 +4,8 @@
 
 기타 입력을 받아 드라이브·앰프·캐비닛·공간계를 처리하는 C++17/JUCE 프로젝트입니다. 네이티브 플러그인 화면, DSP, DAW 자동화 및 상태 저장, 사용자 프리셋, macOS 빌드·설치 스크립트를 포함합니다.
 
+**macOS Universal 빌드·설치·Apple AU 검증 완료:** [성공한 빌드 #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358). VST3·AU·Standalone 모두 Apple Silicon과 Intel 코드를 포함합니다. 실제 실행 환경과 테스트 범위는 [검증 기록](docs/VALIDATION.md)에 있습니다.
+
 저장소에는 소스 프로젝트를 보관합니다. **GitHub Actions에서 성공한 macOS 빌드는 Apple Silicon·Intel Universal ZIP을 제공합니다.** ZIP에는 `.vst3`, `.component`, `.app`와 설치·검증 스크립트가 들어 있으며, 이미 빌드된 ZIP을 사용하는 데에는 CMake나 Xcode가 필요하지 않습니다. 확인한 빌드·테스트 범위는 [검증 기록](docs/VALIDATION.md)에 표시합니다.
 
 ## 빠른 시작 — 완성된 ZIP 설치

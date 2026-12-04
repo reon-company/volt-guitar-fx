@@ -1,12 +1,12 @@
 # VOLT Guitar FX 0.1.0 — 검증 기록
 
-확인일: 2026-12-04. 목표 플랫폼은 macOS이며, 이번 작업에서 직접 실행한 환경은 Linux x86_64입니다.
+확인일: 2026-12-04. Linux x86_64에서 개발 검증을 수행했고, GitHub Actions의 macOS 15.8.2 Apple Silicon 환경에서 Universal 빌드, 설치, Apple AU 검증을 모두 통과했습니다.
 
 ## 결과 요약
 
 | 항목 | 결과 | 범위 |
 |---|---|---|
-| C++ 전체 빌드 | 통과 | JUCE 8.0.17-security + GCC 14.2 + CMake 4.5.1, Release |
+| Linux C++ 전체 빌드 | 통과 | JUCE 8.0.17-security + GCC 14.2 + CMake 4.5.1, Release |
 | 네이티브 VST3 생성 | 통과 | Linux x86_64 `.vst3` 번들 및 모듈 정보 생성 |
 | 네이티브 단독 앱 생성 | 통과 | Linux x86_64 실행 파일 링크; 실제 오디오 장치 재생은 미실행 |
 | DSP 회귀 검사 | 52개 검사 통과 | 44.1/48/96/192kHz, 모노·스테레오, 프리셋, 지연, tail, 비정상 입력 |
@@ -16,12 +16,27 @@
 | 실제 UI 렌더링 | 확인 | JUCE offscreen 렌더, 1180×760 및 944×608; 컨트롤 경계·시각 검수 |
 | pluginval | 통과 | 공식 pluginval 1.0.4, strictness 5, Linux VST3, GUI 검사 제외 |
 | macOS 스크립트 | 문법 검사 통과 | build/install/validate/Build-and-Install의 `bash -n` |
-| macOS Universal 빌드 | 미실행 | arm64+x86_64 빌드 설정과 스크립트를 제공함 |
-| macOS AU `auval` | 미실행 | Mac에서 빌드·설치 후 실행할 검증 스크립트를 제공함 |
+| macOS Universal 빌드 | 통과 | AppleClang 17 / Xcode 16.4, arm64+x86_64, VST3·AU·Standalone |
+| macOS CTest | 통과 | DSP 52개 검사, Processor·UI 5개 섹션 / 1,386 assertions, 실패 0 |
+| macOS 서명·아키텍처 검사 | 통과 | 세 번들의 ad-hoc 서명 검증과 두 CPU slice 확인 |
+| macOS 사용자 폴더 설치 | 통과 | Actions runner 계정의 VST3·Components·Applications에 실제 설치 |
+| macOS AU `auval` | 통과 | `auval -v aufx Vgfx Volt`, AU VALIDATION SUCCEEDED |
 | 실제 Mac DAW·인터페이스 | 미실행 | Logic Pro, GarageBand, VST3 DAW 및 실제 기타 입력의 현장 확인은 남아 있음 |
 | Apple Developer ID·공증 | 미적용 | 빌드 스크립트는 로컬 ad-hoc 서명 사용 |
 
-Linux에서 만든 바이너리를 macOS 바이너리로 제공하지 않습니다. 전달 ZIP에는 프로젝트 소스와 도구, 문서, 예제가 있으며 Mac에서 실행 파일을 생성해야 합니다.
+소스는 GitHub 저장소에 보관합니다. 완성된 macOS 배포 ZIP은 macOS runner가 생성하며, VST3·AU·Standalone과 사용자 계정 설치 스크립트를 포함합니다. 사용자 개인 Mac의 DAW나 오디오 인터페이스에서 실행했다는 의미는 아닙니다.
+
+## macOS 빌드 근거
+
+- 성공한 실행: [GitHub Actions #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358)
+- 바이너리 빌드 커밋: `099e7718b8f89649f7c0ebcfa6697894ddbfe4b8`
+- 환경: macOS 15.8.2 / Apple Silicon, Xcode 16.4, AppleClang 17.0.0.17000013.
+- 출력: VST3, AU, Standalone 세 번들 모두 `arm64`와 `x86_64` 포함. macOS deployment target은 11.0.
+- 설치: runner의 사용자 VST3·Components·Applications 폴더에 `Install.command`로 실제 설치했습니다. 설치 후 현재 사용자의 AU 등록 프로세스를 갱신하고 검색 완료 후 검증합니다.
+- 검증 원문: [Apple AU 검사](test-logs/macos-auval.txt), [macOS CTest](test-logs/macos-ctest.txt).
+- 배포 ZIP 크기: 20,402,201 bytes. SHA-256: `ac0d94aa956299e43cd47b45b8ce24e55219a4d11a3fdbf9bb09bea286ff37d8`.
+
+Apple Silicon에서 AU를 실제 실행했고 Intel용 코드는 크로스 컴파일한 뒤 Universal slice 존재를 검증했습니다. 별도 Intel Mac 실기기 실행이나 macOS 11에서의 실행을 확인한 것은 아닙니다. 또한 이 테스트는 다운로드 파일에 대한 Apple 공증/Gatekeeper 승인, Logic Pro 등의 실제 DAW 세션 및 외장 오디오 인터페이스 연주 검사를 포함하지 않습니다.
 
 ## DSP에서 확인한 동작
 
@@ -70,7 +85,7 @@ bash scripts/install-macos.command
 bash scripts/validate-macos.command
 ```
 
-자동 빌드 설정도 같은 테스트를 실행하도록 구성했으나, 이 전달 시점에 GitHub Actions를 실행하거나 원격 저장소에 게시한 것은 아닙니다.
+GitHub Actions에서 실제로 같은 빌드와 테스트를 실행합니다. 워크플로와 실행 기록은 [저장소 Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 확인할 수 있습니다.
 
 ## 소리의 범위
 
