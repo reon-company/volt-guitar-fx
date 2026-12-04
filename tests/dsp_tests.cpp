@@ -72,6 +72,22 @@ Audio sine (int samples, double rate, double frequency, float level)
     }
     return result;
 }
+double harmonicRatio (const std::vector<float>& audio, double frequency, int first)
+{
+    const auto binEnergy = [&audio, first] (double hz)
+    {
+        double real = 0.0, imaginary = 0.0;
+        for (auto i = static_cast<std::size_t> (first); i < audio.size(); ++i)
+        {
+            const auto phase = 6.283185307179586 * hz * static_cast<double> (i) / 48000.0;
+            real += audio[i] * std::cos (phase);
+            imaginary += audio[i] * std::sin (phase);
+        }
+        return real * real + imaginary * imaginary;
+    };
+    return (binEnergy (frequency * 3.0) + binEnergy (frequency * 5.0))
+        / std::max (1.0e-20, binEnergy (frequency));
+}
 }
 
 int main()
@@ -125,6 +141,145 @@ int main()
             require (bounded && energy (sound[0]) > 0.01, "factory presets produce finite bounded audio");
         }
     std::puts ("PASS  7 factory presets across 4 sample rates");
+
+    // The nine pedal/amp combinations are actual separate audio algorithms.
+    // Compare a harmonic guitar-like input rather than names or enum values.
+    {
+        std::array<Audio, 9> sounds;
+        auto source = sine (12000, 48000, 110, 0.13f);
+        for (std::size_t i = 0; i < source[0].size(); ++i)
+        {
+            const auto harmonic = 0.05f * static_cast<float> (std::sin (6.283185307179586 * 330.0 * i / 48000.0));
+            source[0][i] += harmonic;
+            source[1][i] += harmonic;
+        }
+        for (int pedal = 0; pedal < 3; ++pedal)
+            for (int amp = 0; amp < 3; ++amp)
+            {
+                auto p = neutral();
+                p[volt::index (volt::Param::driveEnabled)] = 1;
+                p[volt::index (volt::Param::driveModel)] = static_cast<float> (pedal);
+                p[volt::index (volt::Param::drive)] = 4.5f;
+                p[volt::index (volt::Param::ampModel)] = static_cast<float> (amp);
+                p[volt::index (volt::Param::ampGain)] = 3.5f;
+                p[volt::index (volt::Param::output)] = -12;
+                volt::DspEngine engine; engine.setParameters (p); engine.prepare (48000, 257);
+                auto& audio = sounds[static_cast<std::size_t> (pedal * 3 + amp)];
+                audio = source; process (engine, audio);
+                bool finite = true;
+                for (const auto& channel : audio)
+                    for (const auto value : channel)
+                        finite = finite && std::isfinite (value) && std::abs (value) <= 1.0f;
+                require (finite && energy (audio[0], 2048) > 0.01,
+                         "all three pedal by three amp combinations produce bounded audio");
+            }
+        for (std::size_t a = 0; a < sounds.size(); ++a)
+            for (std::size_t b = a + 1; b < sounds.size(); ++b)
+            {
+                double difference = 0.0;
+                for (std::size_t i = 2048; i < sounds[a][0].size(); ++i)
+                {
+                    const auto delta = static_cast<double> (sounds[a][0][i]) - sounds[b][0][i];
+                    difference += delta * delta;
+                }
+                require (difference / (energy (sounds[a][0], 2048) + energy (sounds[b][0], 2048)) > 0.0005,
+                         "pedal and amp combinations have measurably distinct responses");
+            }
+    }
+    std::puts ("PASS  3 drive x 3 amp voices: finite and measurably distinct");
+
+    // Pedal level is an active preamp boost and must disappear in pedal bypass.
+    {
+        auto base = neutral();
+        auto source = sine (12000, 48000, 220, 0.1f);
+        volt::DspEngine reference; reference.setParameters (base); reference.prepare (48000, 128);
+        auto unchanged = source; process (reference, unchanged);
+        for (int pedal = 0; pedal < 3; ++pedal)
+        {
+            auto p = base;
+            p[volt::index (volt::Param::driveModel)] = static_cast<float> (pedal);
+            p[volt::index (volt::Param::driveLevel)] = pedal == 1 ? -18.0f : 18.0f;
+            volt::DspEngine bypassed; bypassed.setParameters (p); bypassed.prepare (48000, 128);
+            auto result = source; process (bypassed, result);
+            require (result == unchanged, "disabled drive ignores model and output level exactly");
+        }
+        auto p = base;
+        p[volt::index (volt::Param::driveEnabled)] = 1;
+        p[volt::index (volt::Param::driveModel)] = 1;
+        p[volt::index (volt::Param::drive)] = 0;
+        source = sine (19200, 48000, 300, 0.008f);
+        volt::DspEngine clean, boost;
+        clean.setParameters (base); clean.prepare (48000, 256);
+        boost.setParameters (p); boost.prepare (48000, 256);
+        auto a = source, b = source; process (clean, a); process (boost, b);
+        require (energy (b[0], 9600) > energy (a[0], 9600) * 1.20,
+                 "low-gain Centaur-style clean blend provides a real boost");
+
+        p[volt::index (volt::Param::ampModel)] = 1;
+        p[volt::index (volt::Param::ampGain)] = 3;
+        p[volt::index (volt::Param::output)] = -12;
+        clean.setParameters (p); clean.prepare (48000, 256);
+        p[volt::index (volt::Param::driveLevel)] = 12;
+        boost.setParameters (p); boost.prepare (48000, 256);
+        source = sine (19200, 48000, 300, 0.02f);
+        a = source; b = source; process (clean, a); process (boost, b);
+        require (harmonicRatio (b[0], 300, 9600) > harmonicRatio (a[0], 300, 9600) * 1.8,
+                 "drive output level changes amp saturation rather than only final volume");
+
+        p = base;
+        p[volt::index (volt::Param::driveEnabled)] = 1;
+        p[volt::index (volt::Param::drive)] = 5;
+        p[volt::index (volt::Param::output)] = -12;
+        clean.setParameters (p); clean.prepare (48000, 256);
+        p[volt::index (volt::Param::driveModel)] = 2;
+        boost.setParameters (p); boost.prepare (48000, 256);
+        source = sine (19200, 48000, 300, 0.08f);
+        a = source; b = source; process (clean, a); process (boost, b);
+        require (harmonicRatio (b[0], 300, 9600) > harmonicRatio (a[0], 300, 9600) * 1.3,
+                 "RAT-style hard clipping produces stronger higher harmonics than TS-style soft clipping");
+    }
+    std::puts ("PASS  drive bypass/level, Centaur boost and RAT harmonic character");
+
+    // Boutique clean maintains more level dynamics than cascaded modern gain.
+    {
+        std::array<double, 3> dynamics {};
+        for (int amp = 0; amp < 3; ++amp)
+        {
+            auto p = neutral(); p[volt::index (volt::Param::ampModel)] = static_cast<float> (amp);
+            p[volt::index (volt::Param::ampGain)] = 4;
+            volt::DspEngine quiet, loud; quiet.setParameters (p); loud.setParameters (p);
+            quiet.prepare (48000, 256); loud.prepare (48000, 256);
+            auto a = sine (19200, 48000, 220, 0.005f), b = sine (19200, 48000, 220, 0.1f);
+            process (quiet, a); process (loud, b);
+            dynamics[static_cast<std::size_t> (amp)] = energy (b[0], 9600) / energy (a[0], 9600);
+        }
+        require (dynamics[0] > dynamics[1] * 1.5 && dynamics[1] > dynamics[2] * 1.2,
+                 "boutique, British crunch and modern gain have progressively stronger compression");
+    }
+    std::puts ("PASS  amp voicings retain distinct input-level dynamics");
+
+    // Model, gain, tone and boost automation at their extremes stays stable.
+    for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        volt::DspEngine engine; engine.prepare (rate, 128);
+        auto p = neutral(); p[volt::index (volt::Param::driveEnabled)] = 1;
+        auto audio = sine (128, rate, 330, 0.8f);
+        bool bounded = true;
+        for (int change = 0; change < 72; ++change)
+        {
+            p[volt::index (volt::Param::driveModel)] = static_cast<float> (change % 3);
+            p[volt::index (volt::Param::ampModel)] = static_cast<float> ((change / 3) % 3);
+            p[volt::index (volt::Param::drive)] = change % 2 == 0 ? 0.0f : 10.0f;
+            p[volt::index (volt::Param::driveTone)] = change % 2 == 0 ? 10.0f : 0.0f;
+            p[volt::index (volt::Param::driveLevel)] = change % 2 == 0 ? 18.0f : -18.0f;
+            p[volt::index (volt::Param::ampGain)] = change % 2 == 0 ? 10.0f : 0.0f;
+            engine.setParameters (p); process (engine, audio, 128);
+            for (const auto& channel : audio) for (const auto value : channel)
+                bounded = bounded && std::isfinite (value) && std::abs (value) <= 1.0f;
+        }
+        require (bounded, "extreme drive/amp automation stays finite at every supported sample rate");
+    }
+    std::puts ("PASS  drive/amp model and boost automation at four sample rates");
 
     // Gate suppresses quiet noise, cabinet suppresses high-frequency content.
     {

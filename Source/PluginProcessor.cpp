@@ -1,22 +1,34 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <locale>
 #include <sstream>
 
+namespace
+{
+constexpr std::size_t legacyParameterCount = 22;
+constexpr int currentStateSchema = 2;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout VoltAudioProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    for (const auto& spec : volt::parameterSpecs)
+    for (std::size_t i = 0; i < volt::parameterSpecs.size(); ++i)
     {
-        const juce::ParameterID id { spec.id, 1 };
+        const auto& spec = volt::parameterSpecs[i];
+        // AU orders parameters by version hint: append the new controls after
+        // every existing v0.1.x parameter without changing their identifiers.
+        const juce::ParameterID id { spec.id, i < legacyParameterCount ? 1 : 2 };
         if (spec.kind == volt::ParameterSpec::boolean)
             layout.add (std::make_unique<juce::AudioParameterBool> (id, spec.name, spec.initial > 0.5f));
-        else if (spec.kind == volt::ParameterSpec::ampChoice || spec.kind == volt::ParameterSpec::cabChoice)
+        else if (spec.kind == volt::ParameterSpec::ampChoice || spec.kind == volt::ParameterSpec::cabChoice
+                 || spec.kind == volt::ParameterSpec::driveChoice)
         {
             juce::StringArray choices;
-            const auto& names = spec.kind == volt::ParameterSpec::ampChoice ? volt::ampNames : volt::cabNames;
+            const auto& names = spec.kind == volt::ParameterSpec::ampChoice ? volt::ampNames
+                              : spec.kind == volt::ParameterSpec::cabChoice ? volt::cabNames : volt::driveNames;
             for (const auto* name : names) choices.add (name);
             layout.add (std::make_unique<juce::AudioParameterChoice> (id, spec.name, choices, static_cast<int>(spec.initial)));
         }
@@ -36,6 +48,18 @@ VoltAudioProcessor::VoltAudioProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "VOLT_STATE", createParameterLayout())
 {
+    // JUCE sets wrapperType in AudioProcessor's constructor before this body runs.
+    // A guitar uses one selected hardware input in the standalone app; plug-in
+    // hosts keep their existing stereo default and negotiate supported layouts.
+    if (wrapperType == wrapperType_Standalone)
+    {
+        auto standaloneLayout = getBusesLayout();
+        standaloneLayout.inputBuses.set (0, juce::AudioChannelSet::mono());
+        const auto layoutApplied = setBusesLayout (standaloneLayout);
+        jassert (layoutApplied);
+        juce::ignoreUnused (layoutApplied);
+    }
+
     for (std::size_t i = 0; i < volt::parameterCount; ++i)
     {
         parameterPointers[i] = parameters.getRawParameterValue (volt::parameterSpecs[i].id);
@@ -161,7 +185,7 @@ juce::String VoltAudioProcessor::getCurrentPresetName() const
 juce::ValueTree VoltAudioProcessor::captureState()
 {
     auto state = parameters.copyState();
-    state.setProperty ("schemaVersion", 1, nullptr);
+    state.setProperty ("schemaVersion", currentStateSchema, nullptr);
     state.setProperty ("factoryPreset", currentPreset.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("lastFactoryProgram", lastFactoryProgram.load (std::memory_order_relaxed), nullptr);
     return state;
@@ -169,8 +193,12 @@ juce::ValueTree VoltAudioProcessor::captureState()
 
 bool VoltAudioProcessor::restoreState (const juce::ValueTree& state)
 {
-    if (! state.isValid() || ! state.hasType ("VOLT_STATE") || static_cast<int>(state.getProperty ("schemaVersion", 1)) != 1
-        || state.getNumChildren() != static_cast<int>(volt::parameterCount)) return false;
+    if (! state.isValid() || ! state.hasType ("VOLT_STATE") || ! state.hasProperty ("schemaVersion")) return false;
+    const auto schemaText = state.getProperty ("schemaVersion").toString();
+    const bool legacy = schemaText == "1";
+    if (! legacy && schemaText != juce::String (currentStateSchema)) return false;
+    const auto expectedParameters = legacy ? legacyParameterCount : volt::parameterCount;
+    if (state.getNumChildren() != static_cast<int> (expectedParameters)) return false;
     std::array<bool, volt::parameterCount> seen {};
     auto clean = juce::ValueTree ("VOLT_STATE");
     for (const auto& child : state)
@@ -179,7 +207,7 @@ bool VoltAudioProcessor::restoreState (const juce::ValueTree& state)
         const auto id = child.getProperty ("id").toString();
         std::size_t i = 0;
         while (i < volt::parameterCount && id != volt::parameterSpecs[i].id) ++i;
-        if (i == volt::parameterCount || seen[i] || ! child.hasProperty ("value")) return false;
+        if (i >= expectedParameters || seen[i] || ! child.hasProperty ("value")) return false;
         const auto text = child.getProperty ("value").toString();
         std::istringstream numeric (text.toStdString());
         numeric.imbue (std::locale::classic());
@@ -195,6 +223,17 @@ bool VoltAudioProcessor::restoreState (const juce::ValueTree& state)
         parameter.setProperty ("value", juce::jlimit (spec.minimum, spec.maximum, static_cast<float>(value)), nullptr);
         clean.addChild (parameter, -1, nullptr);
         seen[i] = true;
+    }
+    if (! std::all_of (seen.begin(), seen.begin() + static_cast<std::ptrdiff_t> (expectedParameters),
+                      [] (bool present) { return present; })) return false;
+    // Schema 1 contains exactly the original 22 controls. Add only the two new
+    // controls using their defaults; never overwrite a validated legacy value.
+    for (std::size_t i = expectedParameters; i < volt::parameterCount; ++i)
+    {
+        juce::ValueTree parameter ("PARAM");
+        parameter.setProperty ("id", volt::parameterSpecs[i].id, nullptr);
+        parameter.setProperty ("value", volt::parameterSpecs[i].initial, nullptr);
+        clean.addChild (parameter, -1, nullptr);
     }
     parameters.replaceState (clean);
     const int preset = static_cast<int>(state.getProperty ("factoryPreset", -1));

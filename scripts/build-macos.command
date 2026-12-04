@@ -87,10 +87,31 @@ archive_path="$dist_dir/VOLT-Guitar-FX-macOS.zip"
 if [[ -f "$archive_path" ]]; then rm "$archive_path"; fi
 ditto -c -k --sequesterRsrc --keepParent "$package_dir" "$archive_path"
 
+# The app-only distribution is installed by dragging the app into Applications.
+# Preserve the already-signed app bundle; no plug-in installation is required.
+app_package_dir="$dist_dir/VOLT-Guitar-FX-App"
+staging_dir="$(mktemp -d "$dist_dir/.volt-app.XXXXXX")"
+ditto "$package_dir/VOLT Guitar FX.app" "$staging_dir/VOLT Guitar FX.app"
+codesign --verify --deep --strict "$staging_dir/VOLT Guitar FX.app"
+cp "$project_dir/docs/STANDALONE_MACOS.md" "$staging_dir/START_HERE_KO.md"
+cp "$project_dir/THIRD_PARTY_NOTICES.md" "$staging_dir/THIRD_PARTY_NOTICES.md"
+if [[ -f "$project_dir/LICENSE" ]]; then
+    cp "$project_dir/LICENSE" "$staging_dir/LICENSE"
+fi
+if [[ -d "$app_package_dir" ]]; then
+    mv "$app_package_dir" "$dist_dir/VOLT-Guitar-FX-App-previous-$(date +%Y%m%d-%H%M%S)-$$"
+fi
+mv "$staging_dir" "$app_package_dir"
+staging_dir=""
+app_archive_path="$dist_dir/VOLT-Guitar-FX-App-macOS-Universal.zip"
+if [[ -f "$app_archive_path" ]]; then rm "$app_archive_path"; fi
+ditto -c -k --sequesterRsrc --keepParent "$app_package_dir" "$app_archive_path"
+
 echo
-echo "Build and DSP tests completed."
+echo "Build and DSP/tuner tests completed."
 echo "Package: $package_dir"
 echo "ZIP: $archive_path"
+echo "App-only ZIP: $app_archive_path"
 echo "Install: bash \"$package_dir/Install.command\""
 echo "These local builds are ad-hoc signed; they are not Apple-notarized releases."
 

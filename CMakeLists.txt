@@ -6,7 +6,7 @@ if(CMAKE_HOST_APPLE OR APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
 endif()
 
-project(VoltGuitarFX VERSION 0.1.0 LANGUAGES C CXX)
+project(VoltGuitarFX VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,12 +17,22 @@ option(VOLT_BUILD_TESTS "Build the dependency-free DSP regression tests" ON)
 option(VOLT_BUILD_INTEGRATION_TESTS "Build JUCE processor, preset and editor integration tests" OFF)
 set(VOLT_JUCE_PATH "" CACHE PATH "Optional existing JUCE 8 source directory")
 
+if(VOLT_BUILD_TESTS OR VOLT_BUILD_PLUGIN)
+    find_package(Threads REQUIRED)
+endif()
+
 if(VOLT_BUILD_TESTS)
     enable_testing()
     add_executable(volt_dsp_tests tests/dsp_tests.cpp)
     target_include_directories(volt_dsp_tests PRIVATE Source)
     add_test(NAME volt_dsp_tests COMMAND volt_dsp_tests)
     set_tests_properties(volt_dsp_tests PROPERTIES TIMEOUT 120)
+
+    add_executable(volt_tuner_tests tests/tuner_tests.cpp)
+    target_include_directories(volt_tuner_tests PRIVATE Source)
+    target_link_libraries(volt_tuner_tests PRIVATE Threads::Threads)
+    add_test(NAME volt_tuner_tests COMMAND volt_tuner_tests)
+    set_tests_properties(volt_tuner_tests PROPERTIES TIMEOUT 120)
 
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_demo.cpp")
         add_executable(volt_render_demo tests/render_demo.cpp)
@@ -78,6 +88,13 @@ juce_add_plugin(VoltGuitarFX
 
 juce_generate_juce_header(VoltGuitarFX)
 
+# A dedicated application window provides a single guitar input, stereo outputs,
+# and explicit device/monitoring controls without requiring a plug-in host.
+target_sources(VoltGuitarFX_Standalone PRIVATE Source/StandaloneApp.cpp)
+target_compile_definitions(VoltGuitarFX_Standalone PRIVATE
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+target_link_libraries(VoltGuitarFX_Standalone PRIVATE Threads::Threads)
+
 target_sources(VoltGuitarFX PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
@@ -107,7 +124,7 @@ if(VOLT_BUILD_INTEGRATION_TESTS)
         Source "$<TARGET_PROPERTY:VoltGuitarFX,INCLUDE_DIRECTORIES>")
     target_compile_definitions(volt_plugin_tests PRIVATE
         "$<TARGET_PROPERTY:VoltGuitarFX,COMPILE_DEFINITIONS>")
-    add_test(NAME volt_plugin_tests COMMAND volt_plugin_tests)
+    add_test(NAME volt_plugin_tests COMMAND volt_plugin_tests "${CMAKE_BINARY_DIR}/ui-captures")
     set_tests_properties(volt_plugin_tests PROPERTIES TIMEOUT 60)
 endif()
 

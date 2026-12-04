@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -15,6 +16,12 @@
 namespace
 {
 int assertions = 0;
+constexpr std::array<const char*, 22> legacyParameterIds {{
+    "input", "gateThreshold", "gateEnabled", "drive", "driveTone", "driveEnabled",
+    "ampGain", "ampModel", "bass", "mid", "treble", "cabModel", "cabEnabled",
+    "delayTime", "delayFeedback", "delayMix", "delayEnabled", "reverbSize",
+    "reverbMix", "reverbEnabled", "output", "bypass"
+}};
 
 void require (bool condition, const std::string& message)
 {
@@ -61,12 +68,25 @@ struct TemporaryDirectory
 void testFactoryPrograms()
 {
     VoltAudioProcessor processor;
-    require (processor.getParameters().size() == 22, "Exactly 22 host parameters");
+    require (processor.getParameters().size() == 24, "Exactly 24 host parameters");
+    for (std::size_t i = 0; i < legacyParameterIds.size(); ++i)
+    {
+        const auto* parameter = dynamic_cast<juce::AudioProcessorParameterWithID*> (
+            processor.getParameters()[static_cast<int> (i)]);
+        require (parameter != nullptr && parameter->paramID == legacyParameterIds[i],
+                 "Existing host parameter identifiers and order remain unchanged");
+        require (parameter->getVersionHint() == 1, "Existing AU parameter version hints remain 1");
+    }
+    const auto* driveModel = processor.parameters.getParameter ("driveModel");
+    const auto* driveLevel = processor.parameters.getParameter ("driveLevel");
+    require (driveModel != nullptr && driveLevel != nullptr
+             && driveModel->getVersionHint() == 2 && driveLevel->getVersionHint() == 2,
+             "New drive controls use version hint 2 for stable AU automation ordering");
     require (processor.getLatencySamples() == 32, "Fixed latency is reported before prepareToPlay");
     require (processor.getNumPrograms() == 7, "Exactly seven factory programs");
     require (processor.getFactoryPresetNames().size() == 7, "Seven editor preset names");
-    require (processor.getCurrentProgram() == 1, "Default host program is Edge of Breakup");
-    require (processor.getCurrentPresetName() == "Edge of Breakup", "Default editor preset label");
+    require (processor.getCurrentProgram() == 1, "Default host program retains factory index 1");
+    require (processor.getCurrentPresetName() == volt::factoryPresets[1].name, "Default editor preset label");
     require (processor.getBypassParameter() == processor.parameters.getParameter ("bypass"),
              "Host bypass points at the actual bypass parameter");
 
@@ -98,6 +118,84 @@ juce::AudioProcessor::BusesLayout layout (int inputs, int outputs)
     result.inputBuses.add (juce::AudioChannelSet::canonicalChannelSet (inputs));
     result.outputBuses.add (juce::AudioChannelSet::canonicalChannelSet (outputs));
     return result;
+}
+
+std::unique_ptr<VoltAudioProcessor> createForWrapper (juce::AudioProcessor::WrapperType type)
+{
+    // Follow JUCE's createPluginFilterOfType construction contract. The type is
+    // captured by AudioProcessor's base constructor, then reset for later tests.
+    struct WrapperTypeReset
+    {
+        ~WrapperTypeReset()
+        {
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+        }
+    } reset;
+    juce::AudioProcessor::setTypeOfNextNewPlugin (type);
+    return std::make_unique<VoltAudioProcessor>();
+}
+
+void testStandaloneInputRouting()
+{
+    for (const auto type : { juce::AudioProcessor::wrapperType_VST3,
+                             juce::AudioProcessor::wrapperType_AudioUnit })
+    {
+        const auto plugin = createForWrapper (type);
+        require (plugin->wrapperType == type, "JUCE captures the requested plug-in wrapper type");
+        require (plugin->getMainBusNumInputChannels() == 2
+                 && plugin->getMainBusNumOutputChannels() == 2,
+                 "VST3 and AU keep their stereo input/output default");
+        require (plugin->isBusesLayoutSupported (layout (1, 2))
+                 && plugin->isBusesLayoutSupported (layout (2, 2)),
+                 "Plug-in hosts retain mono and stereo input support");
+    }
+
+    auto standalone = createForWrapper (juce::AudioProcessor::wrapperType_Standalone);
+    require (standalone->wrapperType == juce::AudioProcessor::wrapperType_Standalone,
+             "JUCE captures the standalone wrapper type before processor construction");
+    require (standalone->getMainBusNumInputChannels() == 1
+             && standalone->getMainBusNumOutputChannels() == 2,
+             "Standalone starts with one guitar input and stereo output");
+
+    setValue (*standalone, "gateEnabled", 0.0f);
+    setValue (*standalone, "delayEnabled", 0.0f);
+    setValue (*standalone, "reverbEnabled", 0.0f);
+    standalone->setRateAndBufferSizeDetails (48000.0, 128);
+    standalone->prepareToPlay (48000.0, 128);
+
+    juce::AudioBuffer<float> block (2, 128);
+    juce::MidiBuffer midi;
+    double leftEnergy = 0.0, rightEnergy = 0.0;
+    float largestChannelDifference = 0.0f;
+    bool allFinite = true;
+    for (int blockIndex = 0; blockIndex < 20; ++blockIndex)
+    {
+        block.clear();
+        for (int sample = 0; sample < block.getNumSamples(); ++sample)
+        {
+            const auto position = blockIndex * block.getNumSamples() + sample;
+            block.setSample (0, sample, 0.15f * std::sin (
+                static_cast<float> (2.0 * juce::MathConstants<double>::pi * 220.0 * position / 48000.0)));
+        }
+        // The unconnected second channel remains silent before processing.
+        // No test-only bus reconfiguration or input duplication is performed.
+        standalone->processBlock (block, midi);
+        for (int sample = 0; sample < block.getNumSamples(); ++sample)
+        {
+            const auto left = block.getSample (0, sample);
+            const auto right = block.getSample (1, sample);
+            allFinite = allFinite && std::isfinite (left) && std::isfinite (right);
+            leftEnergy += static_cast<double> (left) * left;
+            rightEnergy += static_cast<double> (right) * right;
+            largestChannelDifference = std::max (largestChannelDifference, std::abs (left - right));
+        }
+    }
+    require (allFinite, "Standalone mono guitar processing stays finite");
+    require (leftEnergy > 1.0e-5 && rightEnergy > 1.0e-5,
+             "One guitar input produces an effected signal in both output channels");
+    require (largestChannelDifference < 1.0e-6f,
+             "Mono guitar reaches both channels equally before stereo space effects");
+    standalone->releaseResources();
 }
 
 void testBusLayoutsAndProcessing()
@@ -167,6 +265,8 @@ void testBinaryState()
     setValue (original, "bass", 1.9f);
     setValue (original, "delayTime", 477.0f);
     setValue (original, "output", -16.3f);
+    setValue (original, "driveModel", 2.0f);
+    setValue (original, "driveLevel", 7.4f);
     const auto expected = readValues (original);
     juce::MemoryBlock state;
     original.getStateInformation (state);
@@ -183,7 +283,7 @@ void testBinaryState()
     original.getStateInformation (state);
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     expectValues (restored, volt::factoryPresets[4].values, "Factory binary state roundtrip");
-    require (restored.getCurrentPresetName() == "Ambient Glass", "Exact factory state restores its name");
+    require (restored.getCurrentPresetName() == volt::factoryPresets[4].name, "Exact factory state restores its name");
 
     const auto beforeInvalid = readValues (restored);
     restored.setStateInformation (nullptr, 100);
@@ -212,6 +312,8 @@ void testPresetFiles()
     processor.loadFactoryPreset (6);
     setValue (processor, "drive", 4.71f);
     setValue (processor, "gateThreshold", -61.3f);
+    setValue (processor, "driveModel", 1.0f);
+    setValue (processor, "driveLevel", -8.6f);
     const auto saved = readValues (processor);
     const auto goodFile = temporary.path.getChildFile ("custom.volt");
     require (processor.savePresetToFile (goodFile), "Save a user .volt preset");
@@ -264,6 +366,123 @@ void testPresetFiles()
     expectValues (processor, saved, "Failed file operations preserve the original tone");
 }
 
+void testLegacyStateMigration()
+{
+    TemporaryDirectory temporary;
+    // A fixed v0.1.x fixture uses the original IDs and 22 independently chosen
+    // values, so migration is checked against old data rather than a new preset.
+    constexpr std::array<float, 22> legacyValues {{
+        -3.4f, -65.2f, 1.0f, 4.21f, 6.37f, 1.0f, 5.46f, 2.0f,
+        1.1f, -2.2f, 3.3f, 2.0f, 1.0f, 477.0f, 41.5f, 23.8f,
+        1.0f, 62.3f, 17.2f, 0.0f, -15.6f, 0.0f
+    }};
+    juce::ValueTree legacy ("VOLT_STATE");
+    legacy.setProperty ("schemaVersion", 1, nullptr);
+    legacy.setProperty ("factoryPreset", -1, nullptr);
+    legacy.setProperty ("lastFactoryProgram", 3, nullptr);
+    auto expected = volt::defaultValues();
+    for (std::size_t i = 0; i < legacyValues.size(); ++i)
+    {
+        juce::ValueTree parameter ("PARAM");
+        parameter.setProperty ("id", legacyParameterIds[i], nullptr);
+        parameter.setProperty ("value", legacyValues[i], nullptr);
+        legacy.addChild (parameter, -1, nullptr);
+        expected[i] = legacyValues[i];
+    }
+    expected[volt::index (volt::Param::driveModel)] = 0.0f;
+    expected[volt::index (volt::Param::driveLevel)] = 0.0f;
+
+    const auto legacyFile = temporary.path.getChildFile ("legacy-22.volt");
+    require (legacyFile.replaceWithText (legacy.createXml()->toString()), "Write authentic schema-1 preset fixture");
+    VoltAudioProcessor restored;
+    setValue (restored, "driveModel", 2.0f);
+    setValue (restored, "driveLevel", 9.1f);
+    require (restored.loadPresetFromFile (legacyFile), "Load exactly 22 original schema-1 parameters");
+    expectValues (restored, expected, "Legacy preset preserves every old value and defaults new controls");
+    require (restored.getCurrentProgram() == 3, "Legacy preset preserves the last host factory index");
+
+    juce::MemoryBlock legacyBinary;
+    juce::AudioProcessor::copyXmlToBinary (*legacy.createXml(), legacyBinary);
+    VoltAudioProcessor binaryRestored;
+    setValue (binaryRestored, "driveModel", 1.0f);
+    setValue (binaryRestored, "driveLevel", -10.3f);
+    binaryRestored.setStateInformation (legacyBinary.getData(), static_cast<int> (legacyBinary.getSize()));
+    expectValues (binaryRestored, expected, "Legacy DAW binary state uses the same non-destructive migration");
+    require (binaryRestored.getCurrentProgram() == 3, "Legacy DAW state preserves host factory metadata");
+
+    const auto migratedFile = temporary.path.getChildFile ("migrated-24.volt");
+    require (restored.savePresetToFile (migratedFile), "Save a migrated preset");
+    const auto migratedXml = juce::XmlDocument::parse (migratedFile);
+    require (migratedXml != nullptr, "Read migrated preset XML");
+    const auto migrated = juce::ValueTree::fromXml (*migratedXml);
+    require (migrated.getProperty ("schemaVersion").toString() == "2" && migrated.getNumChildren() == 24,
+             "Saving a migrated preset upgrades it to schema 2 with all 24 parameters");
+    VoltAudioProcessor migratedAgain;
+    require (migratedAgain.loadPresetFromFile (migratedFile), "Reload the upgraded schema-2 preset");
+    expectValues (migratedAgain, expected, "Migration remains stable through save and reload");
+
+    const auto reject = [&] (const juce::ValueTree& invalid, const std::string& label)
+    {
+        const auto file = temporary.path.getChildFile ("invalid-migration.volt");
+        const auto xml = invalid.createXml();
+        require (xml != nullptr && file.replaceWithText (xml->toString()), "Write invalid state fixture");
+        require (! restored.loadPresetFromFile (file), label + " (preset)");
+        expectValues (restored, expected, "Rejected preset leaves the previous tone unchanged");
+        juce::MemoryBlock bytes;
+        juce::AudioProcessor::copyXmlToBinary (*xml, bytes);
+        restored.setStateInformation (bytes.getData(), static_cast<int> (bytes.getSize()));
+        expectValues (restored, expected, label + " (DAW binary state is ignored)");
+    };
+    {
+        auto bad = legacy.createCopy();
+        bad.removeChild (4, nullptr);
+        reject (bad, "Schema 1 rejects a missing original parameter");
+    }
+    {
+        auto bad = legacy.createCopy();
+        bad.getChild (1).setProperty ("id", "input", nullptr);
+        reject (bad, "Schema 1 rejects duplicate original parameter identifiers");
+    }
+    {
+        auto bad = legacy.createCopy();
+        bad.getChild (0).setProperty ("id", "driveModel", nullptr);
+        bad.getChild (0).setProperty ("value", 0.0f, nullptr);
+        reject (bad, "Schema 1 accepts only the original 22 identifiers");
+    }
+    {
+        auto bad = legacy.createCopy();
+        bad.setProperty ("schemaVersion", 2, nullptr);
+        reject (bad, "Schema 2 requires the new controls and never silently applies legacy defaults");
+    }
+    {
+        auto bad = migrated.createCopy();
+        bad.removeProperty ("schemaVersion", nullptr);
+        reject (bad, "Missing schema version is rejected");
+    }
+    for (const auto version : { "1.5", "3" })
+    {
+        auto bad = migrated.createCopy();
+        bad.setProperty ("schemaVersion", version, nullptr);
+        reject (bad, "Fractional and unknown schema versions are rejected");
+    }
+    for (const auto choice : { 1.5f, 3.0f })
+    {
+        auto bad = migrated.createCopy();
+        bad.getChildWithProperty ("id", "driveModel").setProperty ("value", choice, nullptr);
+        reject (bad, "Fractional and out-of-range drive model choices are rejected");
+    }
+    {
+        auto bad = migrated.createCopy();
+        bad.getChildWithProperty ("id", "driveLevel").setProperty ("value", 19.0f, nullptr);
+        reject (bad, "Out-of-range new drive level is rejected");
+    }
+    {
+        auto bad = migrated.createCopy();
+        bad.removeChild (bad.getChildWithProperty ("id", "driveLevel"), nullptr);
+        reject (bad, "Schema 2 rejects a missing new parameter");
+    }
+}
+
 template<class ComponentType>
 std::vector<ComponentType*> descendants (juce::Component& component)
 {
@@ -307,8 +526,11 @@ void testEditorAttachments (const juce::File* screenshots)
     const auto sliders = descendants<juce::Slider> (*editor);
     const auto combos = descendants<juce::ComboBox> (*editor);
     const auto buttons = descendants<juce::Button> (*editor);
-    require (sliders.size() == 14, "Fourteen continuous controls are present");
-    require (combos.size() == 3, "Preset, amplifier and cabinet selectors are present");
+    require (sliders.size() == 15, "Fifteen continuous controls include independent drive level");
+    require (combos.size() == 4, "Preset, amplifier, cabinet and drive selectors are present");
+    require (std::count_if (buttons.begin(), buttons.end(), [] (const juce::Button* button)
+             { return button->getClickingTogglesState(); }) == 6,
+             "Five effect toggles and master bypass remain present");
 
     for (const auto& spec : volt::parameterSpecs)
     {
@@ -326,7 +548,7 @@ void testEditorAttachments (const juce::File* screenshots)
     }
 
     const std::array<std::pair<const char*, const char*>, 5> switches {{
-        { "gateEnabled", "Noise gate on/off" }, { "driveEnabled", "Overdrive on/off" },
+        { "gateEnabled", "Noise gate on/off" }, { "driveEnabled", "Drive pedal on/off" },
         { "cabEnabled", "Cabinet filter on/off" }, { "delayEnabled", "Delay on/off" },
         { "reverbEnabled", "Reverb on/off" }
     }};
@@ -351,7 +573,7 @@ void testEditorAttachments (const juce::File* screenshots)
     require (! bypass->getToggleState(), "Host bypass automation updates the master control");
 
     for (const auto& choice : { std::pair<const char*, const char*>{ "ampModel", "Amplifier model" },
-                               { "cabModel", "Cabinet model" } })
+                               { "cabModel", "Cabinet model" }, { "driveModel", "Drive model" } })
     {
         auto* selector = named (combos, choice.second);
         require (selector != nullptr, "Find model selector");
@@ -425,9 +647,11 @@ int main (int argc, char** argv)
         return 2;
     }
     run ("Factory programs and host parameter contract", testFactoryPrograms);
+    run ("Standalone mono input and plug-in stereo defaults", testStandaloneInputRouting);
     run ("Bus routing, zero blocks, latency and bypass", testBusLayoutsAndProcessing);
     run ("DAW binary state roundtrip and invalid-state preservation", testBinaryState);
     run ("User presets, locale parsing and invalid-file preservation", testPresetFiles);
+    run ("Legacy 22-parameter state migration and schema validation", testLegacyStateMigration);
     run ("Native editor attachments and responsive layout", [&] { testEditorAttachments (screenshots); });
     std::cout << assertions << " assertions, " << failed << " failed sections\n";
     return failed == 0 ? 0 : 1;

@@ -1,23 +1,29 @@
 # VOLT Guitar FX
 
-**macOS용 일렉기타 멀티 이펙터 — VST3 · AU · Standalone**
+**macOS 독립 실행 기타 이펙터·튜너 — Apple Silicon · Intel / VST3 · AU도 제공**
 
-기타 입력을 받아 드라이브·앰프·캐비닛·공간계를 처리하는 C++17/JUCE 프로젝트입니다. 네이티브 플러그인 화면, DSP, DAW 자동화 및 상태 저장, 사용자 프리셋, macOS 빌드·설치 스크립트를 포함합니다.
+VOLT Guitar FX v0.2.0은 앱 자체에서 기타 입력·이펙트·튜너·오디오 출력을 처리하는 네이티브 macOS 앱입니다. **VOLT Guitar FX.app만 실행하면 연주할 수 있으며 Audition, Logic Pro 등의 별도 프로그램이 필요하지 않습니다.** 모노 기타 입력을 스테레오로 출력하고, DAW에서 사용할 VST3·AU 형식도 함께 구성합니다. Marshall JCM800, Mesa Dual Rectifier, Two-Rock Classic Reverb 성향의 앰프와 TS9·Centaur·RAT 성향의 드라이브를 조합합니다.
 
-**macOS Universal 빌드·설치·Apple AU 검증 완료:** [성공한 빌드 #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358). VST3·AU·Standalone 모두 Apple Silicon과 Intel 코드를 포함합니다. 실제 실행 환경과 테스트 범위는 [검증 기록](docs/VALIDATION.md)에 있습니다.
+기존 [성공한 빌드 #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358)는 **v0.1.0**의 Universal 빌드·설치·AU 검증 결과입니다. v0.2.0의 독립 앱·튜너·새 음색 모델은 버전별 [검증 기록](docs/VALIDATION.md)에서 실제 확인 범위를 구분합니다.
 
-저장소에는 소스 프로젝트를 보관합니다. **GitHub Actions에서 성공한 macOS 빌드는 Apple Silicon·Intel Universal ZIP을 제공합니다.** ZIP에는 `.vst3`, `.component`, `.app`와 설치·검증 스크립트가 들어 있으며, 이미 빌드된 ZIP을 사용하는 데에는 CMake나 Xcode가 필요하지 않습니다. 확인한 빌드·테스트 범위는 [검증 기록](docs/VALIDATION.md)에 표시합니다.
+저장소에는 C++17/JUCE 소스를 보관합니다. GitHub Actions의 완성된 macOS 빌드에서는 **앱 전용 ZIP**과 **VST3·AU를 포함한 전체 ZIP**을 구분합니다. 이미 빌드된 앱을 사용하는 데에는 CMake나 Xcode가 필요하지 않습니다.
 
-## 빠른 시작 — 완성된 ZIP 설치
+## 빠른 시작 — Mac 앱 실행
 
-1. [GitHub Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 성공한 **Build macOS VST3 AU and Standalone** 실행을 엽니다.
-2. **Artifacts → VOLT-Guitar-FX-macOS-universal**을 내려받고 압축을 풉니다. 그 안의 `VOLT-Guitar-FX-macOS.zip`도 풀면 VST3·AU·단독 앱과 `Install.command`, `Validate.command`가 들어 있는 폴더가 생깁니다.
-3. DAW를 종료하고 해당 폴더의 `Install.command`를 실행합니다. 터미널에서는 `bash` 뒤에 한 칸을 띄운 후 `Install.command`를 끌어 놓고 Return을 누르면 됩니다.
-4. DAW를 다시 열어 플러그인을 검색합니다. 제조사는 **VOLT Audio**, 이름은 **VOLT Guitar FX**입니다. Logic Pro·GarageBand에서는 AU를 사용합니다.
+1. `VOLT-Guitar-FX-App-macOS-Universal.zip`의 압축을 풉니다. GitHub에서는 [Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)의 해당 버전 성공 실행에서 **Artifacts → VOLT-Guitar-FX-App-macOS-universal**을 받습니다. 아티팩트 ZIP 안의 앱 전용 ZIP도 풉니다.
+2. **VOLT Guitar FX.app**을 Mac의 **응용 프로그램** 폴더로 끌어 놓고 두 번 클릭합니다. 현재 사용자만 사용할 경우 `~/Applications`에 둘 수 있습니다.
+3. **Audio Settings**에서 기타를 연결한 입력 장치와 **Input 1 또는 Input 2 중 한 채널**, 출력 장치와 **출력 두 채널**을 선택합니다.
+4. macOS 오디오 입력 권한을 허용하고 **Start Monitoring**을 누릅니다. 프리셋과 노브로 톤을 조절합니다.
 
-설치 대상은 현재 사용자의 플러그인 폴더와 `~/Applications`이며 관리자 권한은 필요하지 않습니다. 실행 대상은 macOS 11 이상으로 설정되어 있고, 빌드는 ad-hoc 서명되어 있습니다. Apple Developer ID 서명과 공증은 포함하지 않습니다.
+앱 전용 ZIP은 `.app`을 옮겨 실행하며 플러그인 설치 스크립트를 실행하지 않습니다. 처음 열면 모니터링은 꺼져 있고, **Stop Monitoring**을 누르면 출력 모니터링을 멈춥니다. 튜너는 모니터링이 꺼진 동안에도 선택한 기타 입력의 음 이름·주파수·센트 오차를 표시합니다. 기준음은 **A4 = 440Hz**입니다.
 
-처음 연결하는 방법, 설치 경로, AU 검사와 단독 앱의 입력 음소거 해제는 [완성 ZIP 설치·사용 안내](docs/INSTALL_MACOS.md)에 있습니다. 다운로드한 ZIP이 이미 있다면 3번부터 진행합니다.
+앱 사용은 [독립 앱 안내](docs/STANDALONE_MACOS.md), 전체 패키지 설치는 [설치·사용 안내](docs/INSTALL_MACOS.md)를 참고하세요. Universal 빌드는 macOS 11 이상을 대상으로 하며, 개발용 ad-hoc 서명에 Apple Developer ID 서명과 공증은 포함하지 않습니다.
+
+## DAW에서 사용할 경우 — VST3·AU 설치
+
+1. 성공한 해당 버전의 Actions 실행에서 **VOLT-Guitar-FX-macOS-universal** 아티팩트를 받고, 내부 `VOLT-Guitar-FX-macOS.zip`을 풉니다.
+2. DAW를 종료하고 `Install.command`를 실행합니다. 현재 사용자 플러그인 폴더와 `~/Applications`에 설치하며 관리자 권한은 필요하지 않습니다.
+3. DAW를 다시 열어 **VOLT Audio → VOLT Guitar FX**를 오디오 트랙에 삽입합니다. Logic Pro·GarageBand에서는 AU를 사용합니다.
 
 ## 소스에서 직접 빌드하기
 
@@ -45,42 +51,58 @@ brew install cmake
 |---|---|---|
 | Input | -24~+24 dB | 이펙트에 들어가는 신호 레벨 |
 | Gate | -80~-15 dB, On/Off | 작은 입력 신호를 부드럽게 억제 |
-| Overdrive | Drive, Tone, On/Off | 포화 왜곡과 고역 조절 |
-| Amplifier | Glass Clean / British Crunch / Modern Lead, Gain | 서로 다른 포화 특성의 3가지 알고리즘 |
+| Drive pedal | TS9 Style / Centaur Style / RAT Style, Drive, Tone, Level ±18 dB, On/Off | 3가지 왜곡 알고리즘과 앰프 앞단 부스트 |
+| Amplifier | Two-Rock Style / Marshall Style / Mesa/Boogie Style, Gain | Classic Reverb·JCM800·Dual Rectifier 성향을 목표로 한 3가지 알고리즘 |
 | Tone stack | Bass / Mid / Treble 각각 ±12 dB | 저역·중역·고역 EQ |
 | Cabinet | Open 1×12 / Vintage 2×12 / Modern 4×12, On/Off | 스피커 성향을 만드는 3종 필터 |
 | Delay | 40~1,000 ms, Feedback 0~85%, Mix 0~60% | 채널별 시간차와 교차 피드백을 가진 스테레오 에코 |
 | Reverb | Size 0~100%, Mix 0~60% | 스테레오 Schroeder 방식 잔향 |
 | Output | -36~+6 dB | 최종 레벨 조절과 높은 출력의 소프트클리핑 |
 | Bypass | 전체 On/Off | 지연을 정렬한 원음으로 부드럽게 전환 |
+| Tuner — 독립 앱 | 음 이름·옥타브, Hz, cents | 이펙트 전 모노 입력을 분석; A4=440Hz, 모니터링을 꺼도 동작 |
 
-22개 파라미터를 DAW 자동화에 노출합니다. 지원하는 입출력 레이아웃은 모노→모노, 모노→스테레오, 스테레오→스테레오입니다. MIDI 악기가 아니라 **오디오 이펙트**이므로 오디오 트랙의 insert에 넣습니다.
+독립 앱의 입출력은 **모노 입력 한 채널 → 스테레오 출력 두 채널**입니다. VST3·AU에서는 24개 파라미터를 DAW 자동화에 노출하며, 모노→모노, 모노→스테레오, 스테레오→스테레오를 지원합니다. 플러그인은 **오디오 이펙트**이므로 DAW의 오디오 트랙 insert에 넣습니다.
 
 입력·출력 피크 미터와 게이트 감쇠량을 표시합니다. 노브는 드래그하거나 숫자를 직접 입력할 수 있으며, 더블클릭하면 해당 파라미터의 기본값으로 돌아갑니다. 화면은 크기를 조절할 수 있고, 키보드 포커스 및 툴팁을 지원합니다.
+
+## 앰프와 드라이브
+
+| 화면의 모델 | 목표로 한 장비 | 자체 알고리즘의 방향 |
+|---|---|---|
+| Two-Rock Style | Two-Rock Classic Reverb | 피킹 강약을 살리는 클린과 완만한 브레이크업 |
+| Marshall Style | Marshall JCM800 | 중역을 살린 크런치와 록 리듬 |
+| Mesa/Boogie Style | Mesa Dual Rectifier | 강한 포화와 타이트한 하이게인 |
+| TS9 Style | Ibanez TS9 Tube Screamer | 저역을 정리하고 중역을 강조하는 소프트클리핑 |
+| Centaur Style | Klon Centaur | Drive에 따라 원음과 왜곡 신호를 섞는 부스트·오버드라이브 |
+| RAT Style | Pro Co RAT 계열 | 더 강한 하드클리핑과 고역 필터링 |
+
+드라이브 하나와 앰프 하나를 독립적으로 선택해 **9가지 조합**을 만듭니다. Drive는 페달의 왜곡량, Tone은 밝기, Level은 앰프에 들어가는 페달 출력 레벨입니다. **Level을 올리면 앰프의 포화량도 달라지며, 최종 청취 음량은 Output으로 조절**합니다. 페달을 끄면 해당 페달의 Drive·Tone·Level은 신호에 영향을 주지 않습니다. 모든 모델에서 Tone을 올리면 밝아지는 공통 조작 방식을 사용하므로 실제 RAT의 Filter 노브 방향과는 다릅니다.
+
+표의 음색은 이 프로젝트의 설계 목표입니다. 실제 장비를 측정한 프로파일이나 전체 회로 복제, 제조사 공식 모델은 아닙니다. 제조사·제품명은 참고 장비를 구분하기 위해 표시합니다. 캐비닛은 **알고리즘 필터**이며 외부 IR 로더는 포함하지 않습니다.
 
 ## 7개 기본 프리셋
 
 | 프리셋 | 시작점 |
 |---|---|
-| Glass Bloom | 개방적인 클린과 가벼운 잔향 |
-| Edge of Breakup | 가벼운 크런치; 처음 실행할 때 선택됨 |
-| Brit Rhythm | 중역이 살아 있는 리듬 오버드라이브 |
-| Modern Lead | 지속음과 스테레오 딜레이를 조합한 리드 |
-| Ambient Glass | 클린·긴 에코·넓은 잔향 |
-| Tight Metal | 비교적 강한 게이트와 하이게인 리듬 |
-| Warm Blues | 중역을 강조하고 고역을 둥글게 만든 톤 |
+| Two-Rock Clean | 개방적인 클린과 가벼운 잔향 |
+| Centaur Edge | Centaur와 클린 앰프의 가벼운 브레이크업; 처음 실행할 때 선택됨 |
+| Marshall Crunch | 중역이 살아 있는 록 리듬 |
+| Mesa Lead | 하이게인과 스테레오 딜레이를 조합한 리드 |
+| Ambient Two-Rock | 클린·긴 에코·넓은 잔향 |
+| RAT Tight Metal | RAT 드라이브와 강한 게이트를 사용하는 하이게인 리듬 |
+| TS9 Blues | TS9의 중역과 앰프의 브레이크업을 조합한 톤 |
 
-상단 **SAVE**로 현재 톤을 `.volt` 파일에 저장하고 **LOAD**로 불러옵니다. DAW 프로젝트에 저장되는 플러그인 상태에도 파라미터를 모두 포함합니다. 모델이 특정 상용 앰프나 캐비닛을 측정·복제한 것은 아닙니다. 캐비닛은 **알고리즘 필터**이며 외부 IR 로더는 포함하지 않습니다.
+상단 **SAVE**로 현재 톤을 `.volt` 파일에 저장하고 **LOAD**로 불러옵니다. DAW 프로젝트에 저장되는 플러그인 상태에도 파라미터를 모두 포함합니다. v0.1.0의 22개 파라미터 상태를 불러오면 새 항목은 **TS9 Style·Level 0 dB**로 채웁니다. 기존 파라미터 ID와 자동화 순서는 유지하지만 앰프·드라이브 알고리즘이 달라져 이전 버전과 소리가 완전히 같지는 않습니다.
 
 ## 기타 연결
 
 1. 기타를 오디오 인터페이스의 악기 입력에 연결합니다.
-2. DAW에서 해당 입력을 사용하는 오디오 트랙을 만들고 **VOLT Guitar FX**를 삽입합니다.
-3. 입력 모니터링을 켭니다. Logic Pro·GarageBand에서는 AU 버전을 선택합니다.
+2. **VOLT Guitar FX.app → Audio Settings**에서 해당 기타 입력 한 채널과 좌우 출력 두 채널을 선택합니다.
+3. **Start Monitoring**으로 소리를 듣습니다. 튜닝만 할 때는 모니터링을 켜지 않아도 됩니다.
 4. 인터페이스의 입력 게인을 조절해 강하게 연주할 때도 입력이 클리핑되지 않게 합니다.
-5. `Edge of Breakup` 또는 `Glass Bloom`에서 시작하고 Output을 조절합니다.
+5. `Centaur Edge` 또는 `Two-Rock Clean`에서 시작하고 Output을 조절합니다.
 
-단독 앱은 `~/Applications/VOLT Guitar FX.app`에 설치됩니다. **Options → Audio/MIDI Settings**에서 외장 인터페이스와 채널을 선택합니다. 첫 실행 시 **Mute audio input**이 켜져 있으므로 입력 장치를 고른 후 해제합니다. macOS 오디오 입력 권한도 허용해야 합니다.
+앱의 튜너는 이펙트가 적용되기 전 입력을 분석합니다. 한 번에 한 줄씩 연주하면 가장 가까운 음 이름과 센트 오차가 표시됩니다. 입력 장치 연결과 macOS 오디오 입력 권한이 필요합니다.
 
 직접 모니터링과 플러그인 모니터링을 동시에 켜면 원음과 효과음이 섞입니다. 효과음만 들으려면 인터페이스의 직접 모니터링을 끄고 DAW/단독 앱을 통해 모니터링합니다.
 
@@ -114,12 +136,13 @@ Source/
   Parameters.h          파라미터 ID·범위·기본값
   FactoryPresets.h      7개 공통 프리셋
   DspEngine.h           독립 C++ 오디오 엔진
+  StandaloneApp.cpp     오디오 장치·모니터링·튜너를 갖춘 Mac 앱
+  Tuner.h               원음 입력 분석용 튜너
   PluginProcessor.*    JUCE/호스트 연결·자동화·상태 저장
   PluginEditor.*       네이티브 사용자 화면
 tests/                  DSP·플러그인 검증 및 오디오 렌더러
 scripts/                macOS 빌드·설치·검증
 docs/                   빌드 안내·검증 기록·화면
-demo-audio/             합성 테스트 신호·생성되는 톤 예제 설명
 .github/workflows/      macOS Universal 자동 빌드 정의
 ```
 
@@ -135,3 +158,8 @@ Windows/Linux용 코드 경로도 구성되어 있지만 이번 전달물의 목
 - [JUCE AudioProcessorValueTreeState](https://docs.juce.com/master/classjuce_1_1AudioProcessorValueTreeState.html)
 - [Apple: Logic Pro의 Audio Units 호환](https://support.apple.com/en-gb/102082)
 - [Apple: macOS 배포 전 공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+- [Marshall JCM800 2203](https://www.marshall.com/us/en/product/jcm800-2203-vintage-reissue-head?pid=1007097)
+- [Mesa Dual Rectifier](https://www.gibson.com/products/mesa-boogie-dual-rectifier-head-black-taurus)
+- [Two-Rock Classic Reverb Signature](https://www.two-rock.com/amps/classic-reverb-signature/)
+- [Ibanez TS9 Tube Screamer](https://www.ibanez.com/usa/products/detail/ts9_99.html)
+- [Pro Co RAT2 제조사 설명서](https://c3.zzounds.com/media/RAT2_Sheet-ce9684eff457b7bf6520f17e649c740b.pdf)

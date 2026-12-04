@@ -15,7 +15,7 @@ constexpr int designHeight = 760;
 #if defined(JucePlugin_VersionString)
 constexpr const char* pluginVersion = JucePlugin_VersionString;
 #else
-constexpr const char* pluginVersion = "0.1.0";
+constexpr const char* pluginVersion = "0.2.0";
 #endif
 const juce::Colour background { 0xff141619 };
 const juce::Colour surface { 0xff1c1f23 };
@@ -273,7 +273,11 @@ public:
               10.0f, muted, true, juce::Justification::centred);
     }
 
-    void resized() override { slider.setBounds (getLocalBounds().withTrimmedTop (20)); }
+    void resized() override
+    {
+        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (84, getWidth()), 22);
+        slider.setBounds (getLocalBounds().withTrimmedTop (20));
+    }
 
 private:
     juce::String caption;
@@ -311,7 +315,7 @@ struct VoltAudioProcessorEditor::Impl
     VoltLookAndFeel look;
     Canvas canvas;
     juce::TooltipWindow tooltip { &editor, 700 };
-    juce::ComboBox presets, ampModel, cabinet;
+    juce::ComboBox presets, ampModel, cabinet, driveModel;
     juce::TextButton save { "SAVE" }, load { "LOAD" };
     BypassButton bypass;
     juce::ToggleButton gateOn, driveOn, cabinetOn, delayOn, reverbOn;
@@ -319,7 +323,7 @@ struct VoltAudioProcessorEditor::Impl
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttons;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> faders;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ampAttachment, cabAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ampAttachment, cabAttachment, driveAttachment;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::String lastPresetName, statusMessage;
     int statusTicks = 0, inputClipTicks = 0, outputClipTicks = 0, ampIndex = 1, cabIndex = 1;
@@ -361,12 +365,21 @@ struct VoltAudioProcessorEditor::Impl
 
         ampModel.setName ("Amplifier model");
         ampModel.setTitle ("Amplifier model");
-        ampModel.setTooltip ("Select the algorithmic amplifier voicing: clean, crunch or lead.");
+        ampModel.setTooltip ("Choose a voicing inspired by Two-Rock Classic Reverb, Marshall JCM800 or Mesa/Boogie Dual Rectifier.");
         for (std::size_t i = 0; i < volt::ampNames.size(); ++i)
             ampModel.addItem (volt::ampNames[i], static_cast<int> (i + 1));
         canvas.addAndMakeVisible (ampModel);
         ampAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
             (processor.parameters, "ampModel", ampModel);
+
+        driveModel.setName ("Drive model");
+        driveModel.setTitle ("Drive model");
+        driveModel.setTooltip ("Choose a drive voicing inspired by TS9, Klon Centaur or RAT. Use Level to set how hard it drives the amplifier.");
+        for (std::size_t i = 0; i < volt::driveNames.size(); ++i)
+            driveModel.addItem (volt::driveNames[i], static_cast<int> (i + 1));
+        canvas.addAndMakeVisible (driveModel);
+        driveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+            (processor.parameters, "driveModel", driveModel);
 
         cabinet.setName ("Cabinet model");
         cabinet.setTitle ("Cabinet model");
@@ -378,7 +391,7 @@ struct VoltAudioProcessorEditor::Impl
             (processor.parameters, "cabModel", cabinet);
 
         addSwitch (gateOn, "gateEnabled", "Noise gate on/off");
-        addSwitch (driveOn, "driveEnabled", "Overdrive on/off");
+        addSwitch (driveOn, "driveEnabled", "Drive pedal on/off");
         addSwitch (cabinetOn, "cabEnabled", "Cabinet filter on/off");
         addSwitch (delayOn, "delayEnabled", "Delay on/off");
         addSwitch (reverbOn, "reverbEnabled", "Reverb on/off");
@@ -387,13 +400,14 @@ struct VoltAudioProcessorEditor::Impl
         addKnob (volt::Param::bass, "BASS", "Low-frequency tone control.");
         addKnob (volt::Param::mid, "MID", "Mid-frequency tone control.");
         addKnob (volt::Param::treble, "TREBLE", "High-frequency tone control.");
-        addKnob (volt::Param::drive, "DRIVE", "Overdrive saturation before the amplifier.");
-        addKnob (volt::Param::driveTone, "TONE", "Overdrive brightness.");
+        addKnob (volt::Param::drive, "DRIVE", "Pedal gain and distortion before the amplifier.");
+        addKnob (volt::Param::driveTone, "TONE", "Pedal brightness. Higher values add more high frequencies.");
         addKnob (volt::Param::delayTime, "TIME", "Delay time in milliseconds. Free-running; no tempo sync.");
         addKnob (volt::Param::delayFeedback, "FEEDBACK", "Amount of delayed sound fed back into the delay.");
         addKnob (volt::Param::delayMix, "MIX", "Balance of dry and delayed sound.");
         addKnob (volt::Param::reverbSize, "SIZE", "Reverberation space and decay character.");
         addKnob (volt::Param::reverbMix, "MIX", "Balance of dry and reverberated sound.");
+        addKnob (volt::Param::driveLevel, "LEVEL", "Drive pedal output level in dB, before the amplifier. This also changes amplifier saturation.");
 
         addFader (input, volt::Param::input, "Input gain before the gate and amplifier.");
         addFader (gate, volt::Param::gateThreshold, "Noise gate threshold. Lower values preserve quieter notes.");
@@ -458,8 +472,10 @@ struct VoltAudioProcessorEditor::Impl
         cabinetOn.setBounds (526, 385, 39, 27);
         delayOn.setBounds (813, 385, 39, 27);
         reverbOn.setBounds (1099, 385, 39, 27);
-        knobs[4]->setBounds (40, 445, 113, 141);
-        knobs[5]->setBounds (165, 445, 113, 141);
+        driveModel.setBounds (42, 416, 237, 32);
+        knobs[4]->setBounds (38, 458, 78, 126);
+        knobs[5]->setBounds (121, 458, 78, 126);
+        knobs[11]->setBounds (204, 458, 78, 126);
         cabinet.setBounds (329, 443, 236, 33);
         knobs[6]->setBounds (611, 445, 77, 141);
         knobs[7]->setBounds (697, 445, 77, 141);
@@ -618,23 +634,23 @@ struct VoltAudioProcessorEditor::Impl
         g.setColour (line);
         g.drawVerticalLine (381, 142.0f, 325.0f);
 
-        const std::array<juce::String, 3> first { "GLASS", "BRITISH", "MODERN" };
-        const std::array<juce::String, 3> second { "CLEAN", "CRUNCH", "LEAD" };
+        const std::array<juce::String, 3> first { "TWO-ROCK", "MARSHALL", "MESA/BOOGIE" };
+        const std::array<juce::String, 3> second { "CLASSIC REVERB", "JCM800", "DUAL RECTIFIER" };
         const std::array<juce::String, 3> descriptions {
-            "Open dynamics. A little sparkle.",
-            "Warm breakup. A little attitude.",
-            "Focused gain. Notes that sustain."
+            "Classic Reverb-inspired clean.",
+            "JCM800-inspired crunch.",
+            "Dual Rectifier-inspired high gain."
         };
         const auto idx = static_cast<std::size_t> (ampIndex);
         text (g, first[idx], { 48, 167, 310, 43 }, 36.0f, ivory, true);
-        text (g, second[idx], { 48, 207, 310, 43 }, 36.0f, accent, true);
+        text (g, second[idx], { 48, 207, 310, 43 }, ampIndex == 1 ? 36.0f : 30.0f, accent, true);
         text (g, descriptions[idx], { 50, 256, 308, 18 }, 11.5f, muted);
 
-        card (g, { 24, 370, 273, 242 }, "02", "OVERDRIVE", "Push the front end.", driveOn.getToggleState());
+        card (g, { 24, 370, 273, 242 }, "02", "DRIVE PEDAL", {}, driveOn.getToggleState());
         card (g, { 310, 370, 273, 242 }, "03", "CABINET", "Find your voice.", cabinetOn.getToggleState());
         card (g, { 597, 370, 273, 242 }, "04", "DELAY", "Let it echo.", delayOn.getToggleState());
         card (g, { 883, 370, 273, 242 }, "05", "REVERB", "Make some space.", reverbOn.getToggleState());
-        tracked (g, "SOFT CLIP / TONE", { 42, 590, 220, 12 }, 8.0f, muted);
+        tracked (g, "DRIVE / TONE / LEVEL", { 42, 590, 237, 12 }, 8.0f, muted);
         tracked (g, "FREE TIME / STEREO", { 615, 590, 220, 12 }, 8.0f, muted);
         tracked (g, "DIFFUSED / STEREO", { 901, 590, 220, 12 }, 8.0f, muted);
 

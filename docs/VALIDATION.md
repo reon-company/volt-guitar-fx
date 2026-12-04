@@ -1,8 +1,29 @@
-# VOLT Guitar FX 0.1.0 — 검증 기록
+# VOLT Guitar FX — 버전별 검증 기록
+
+## v0.2.0 — 독립 앱, 튜너, 앰프·페달 모델
+
+확인일: 2026-12-04. 아래의 Linux 개발 검증을 마쳤습니다. 이 변경의 macOS Universal 결과는 해당 커밋의 Actions 실행으로 확인하며, 완료 후 이 절에 기록합니다. 아래 v0.1.0의 성공 기록을 새 버전 검증 결과로 대신하지 않습니다.
+
+| 항목 | 현재 확인 범위 |
+|---|---|
+| DSP 회귀 검사 | 108개 통과; 새 3×3 페달·앰프 조합, bypass, boost, 서로 다른 배음·입력 강약 반응, 극단 자동화 포함 |
+| 튜너 검사 | 134개 통과; 44.1/48/96kHz, 기타 음역, detune, 배음 신호, 무음·잡음, worker·timeout·reset |
+| 실시간 할당 | DSP process/setParameters 및 tuner pushMono에서 감시한 C++ new/new[] 0회 |
+| C++ 구문 검사 | StandaloneApp, PluginEditor, PluginProcessor, plugin_tests를 캐시된 JUCE 헤더로 검사하여 통과 |
+| 스크립트·변경 형식 | build 스크립트 bash -n 및 git diff --check 통과 |
+| macOS 전체 빌드·통합 검사 | 이 버전의 native Actions 실행 결과 기록 예정 |
+
+독립 앱은 한 입력 채널을 양쪽 출력에 전달합니다. 튜너는 이펙트 전에 입력을 받아 모니터링을 꺼도 분석합니다. 튜너의 정확도 검사는 합성 시험 신호에서 수행했으며 실제 기타·오디오 인터페이스의 모든 입력 조건에 대한 보장은 아닙니다.
+
+새 앰프·페달은 자체 알고리즘으로 구현한 음색입니다. 실제 JCM800, Dual Rectifier, Classic Reverb, TS9, Centaur, RAT와의 측정 일치도 검사는 수행하지 않았습니다.
+
+호스트 상태는 schema 2와 24개 파라미터로 저장합니다. schema 1의 기존 22개 항목을 검증한 뒤 TS9 Style과 Level 0 dB를 추가합니다. 기존 ID·순서·AU version hint를 보존하고 추가 두 항목에는 새 version hint를 사용합니다. 알고리즘 변경으로 이전 버전과 음색은 달라질 수 있습니다.
+
+## v0.1.0 — 이전 빌드 기록
 
 확인일: 2026-12-04. Linux x86_64에서 개발 검증을 수행했고, GitHub Actions의 macOS 15.8.2 Apple Silicon 환경에서 Universal 빌드, 설치, Apple AU 검증을 모두 통과했습니다.
 
-## 결과 요약
+### 결과 요약
 
 | 항목 | 결과 | 범위 |
 |---|---|---|
@@ -26,7 +47,7 @@
 
 소스는 GitHub 저장소에 보관합니다. 완성된 macOS 배포 ZIP은 macOS runner가 생성하며, VST3·AU·Standalone과 사용자 계정 설치 스크립트를 포함합니다. 사용자 개인 Mac의 DAW나 오디오 인터페이스에서 실행했다는 의미는 아닙니다.
 
-## macOS 빌드 근거
+### macOS 빌드 근거
 
 - 성공한 실행: [GitHub Actions #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358)
 - 바이너리 빌드 커밋: `099e7718b8f89649f7c0ebcfa6697894ddbfe4b8`
@@ -38,7 +59,7 @@
 
 Apple Silicon에서 AU를 실제 실행했고 Intel용 코드는 크로스 컴파일한 뒤 Universal slice 존재를 검증했습니다. 별도 Intel Mac 실기기 실행이나 macOS 11에서의 실행을 확인한 것은 아닙니다. 또한 이 테스트는 다운로드 파일에 대한 Apple 공증/Gatekeeper 승인, Logic Pro 등의 실제 DAW 세션 및 외장 오디오 인터페이스 연주 검사를 포함하지 않습니다.
 
-## DSP에서 확인한 동작
+### DSP에서 확인한 동작
 
 - 44.1/48/96/192kHz에서 모노·스테레오 bypass가 보고된 32샘플 지연 후 입력과 정확히 일치합니다.
 - 512샘플 블록과 37샘플 블록으로 나누어 처리해도 같은 입력·설정에서 출력이 sample-exact하게 같습니다.
@@ -53,7 +74,7 @@ Apple Silicon에서 AU를 실제 실행했고 Intel용 코드는 크로스 컴�
 
 Sanitizer 실행에서는 `ASAN_OPTIONS=detect_leaks=0`을 사용했습니다. 환경의 LeakSanitizer/ptrace 제약 때문에 별도 leak 검사는 제외했고, 메모리 경계 및 undefined behavior 검사 통과를 기록합니다.
 
-## 호스트·사용자 상태 검증
+### 호스트·사용자 상태 검증
 
 22개 파라미터와 7개 프로그램을 확인하고, 선택한 factory program에서 값을 바꾸면 UI가 Custom으로 표시되면서 호스트의 마지막 factory index를 유지하는지 검사했습니다. 마지막 factory index와 현재 톤 라벨은 별도로 저장합니다.
 
@@ -61,13 +82,13 @@ Binary state와 `.volt` 사용자 프리셋 모두 저장·복원 후 전 파라
 
 네이티브 UI에서는 14개 연속 조절부, 6개 스위치, 2개 모델 선택의 양방향 연결을 확인했습니다. 즉 UI 조작은 실제 오디오 파라미터를 바꾸고, 호스트 쪽 값 변경도 UI에 반영됩니다.
 
-## VST3 검사
+### VST3 검사
 
 공식 [Tracktion/pluginval v1.0.4](https://github.com/Tracktion/pluginval/releases/tag/v1.0.4)의 Linux 실행 파일을 사용했습니다. 기본 strictness 5에서 플러그인 검색·생성, 프로그램, 상태, 오디오 처리, 자동화 및 버스 구성을 검사했습니다. 기본 오디오 조합은 44.1/48/96kHz와 64/128/256/512/1024샘플입니다.
 
 이 환경은 네이티브 GUI 소켓을 제공하지 않아 `--skip-gui-tests`를 사용했습니다. UI는 별도의 offscreen 통합 검사로 확인했습니다. pluginval 로그에 `auval` 섹션 이름이 출력되어도 **Linux VST3 검사에서 macOS AU 검증을 실행했다는 의미가 아닙니다.** 독립 Steinberg validator 실행 파일도 지정하지 않아 해당 추가 검사는 수행하지 않았습니다.
 
-## 재현
+### 재현
 
 의존성 없는 DSP 검사:
 
@@ -87,7 +108,7 @@ bash scripts/validate-macos.command
 
 GitHub Actions에서 실제로 같은 빌드와 테스트를 실행합니다. 워크플로와 실행 기록은 [저장소 Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 확인할 수 있습니다.
 
-## 소리의 범위
+### 소리의 범위
 
 이 엔진은 알고리즘 기반 기타 이펙터입니다. 측정 IR, 학습된 앰프 모델, 특정 실물 장비와의 일치도 검증은 포함하지 않습니다. 제공된 WAV는 합성 plucked-string 신호이며 실제 연주·픽업·오디오 인터페이스 조건에서의 음질 평가를 대신하지 않습니다.
 

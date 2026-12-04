@@ -10,8 +10,9 @@
 namespace volt
 {
 // The DSP is deliberately independent of JUCE, so its numerical and real-time
-// properties can be checked without loading a host. Cabinet models are filters,
-// not measured impulse responses or models of named commercial amplifiers.
+// properties can be checked without loading a host. Pedals and amps are original
+// algorithmic voicings inspired by broad tonal characteristics, not measured
+// circuit clones. Cabinet models are filters, not measured impulse responses.
 class DspEngine
 {
     static constexpr int firLength = 65;
@@ -215,11 +216,169 @@ class DspEngine
         float tick (float x) noexcept { return lowB.tick (lowA.tick (cone.tick (body.tick (high.tick (x))))); }
     };
 
+    struct DriveVoice
+    {
+        OnePole inputHigh, lowBand, outputLow, secondLow;
+        Biquad emphasis;
+        float highPole = 0.0f, bandPole = 0.0f, slewLimit = 1.0f, slew = 0.0f;
+        int kind = 0;
+
+        void prepare (double sampleRate, int model) noexcept
+        {
+            kind = model;
+            const std::array<double, 3> highCutoffs { 40.0, 35.0, 100.0 };
+            const std::array<double, 3> bandCutoffs { 650.0, 300.0, 720.0 };
+            highPole = static_cast<float> (std::exp (-2.0 * pi * highCutoffs[static_cast<std::size_t> (kind)] / sampleRate));
+            bandPole = static_cast<float> (std::exp (-2.0 * pi * bandCutoffs[static_cast<std::size_t> (kind)] / sampleRate));
+            emphasis.configure (Biquad::peak, sampleRate, kind == 0 ? 780.0 : 1100.0,
+                                0.65, kind == 0 ? 3.5 : (kind == 1 ? 1.8 : 0.0));
+            slewLimit = static_cast<float> (20000.0 / sampleRate);
+            reset();
+        }
+
+        void reset() noexcept
+        {
+            inputHigh.reset(); lowBand.reset(); outputLow.reset(); secondLow.reset();
+            emphasis.reset(); slew = 0.0f;
+        }
+
+        float tick (float input, float gain, float tonePole) noexcept
+        {
+            const auto x = inputHigh.high (input, highPole);
+            const auto low = lowBand.low (x, bandPole);
+            const auto amount = gain * 0.1f;
+            if (kind == 0)
+            {
+                // Mid-forward soft clipping with bass removed ahead of the
+                // clipper: a TS9-inspired tightening overdrive.
+                const auto focused = emphasis.tick (x - 0.80f * low);
+                const auto clipped = 1.10f * std::tanh (focused * (1.4f + 26.0f * amount));
+                return outputLow.low (clipped, tonePole);
+            }
+            if (kind == 1)
+            {
+                // A gain-dependent clean/clipped blend retains pick dynamics
+                // and provides a useful low-gain boost (Centaur-inspired).
+                const auto focused = emphasis.tick (x - 0.55f * low);
+                const auto clipped = 0.78f * std::tanh (focused * (1.5f + 32.0f * amount * amount));
+                const auto clean = x * (1.45f + 0.35f * amount);
+                const auto blended = interpolate (clean, clipped, 0.12f + 0.78f * amount);
+                return outputLow.low (blended, tonePole);
+            }
+            // RAT-inspired hard clipping, upper-mid pre-emphasis and a rounded
+            // post-clipping filter. Slew limiting adds level-dependent texture.
+            const auto focused = x + 0.65f * (x - low);
+            const auto clipped = std::clamp (focused * (2.5f + 60.0f * amount * amount), -0.66f, 0.60f);
+            slew += std::clamp (clipped - slew, -slewLimit, slewLimit);
+            return secondLow.low (outputLow.low (slew * 1.45f, tonePole), tonePole);
+        }
+    };
+
+    struct AmpVoice
+    {
+        OnePole inputHigh, lowBand, interstageHigh, bodyLow, postLow;
+        Biquad character, presence;
+        float inputPole = 0.0f, bandPole = 0.0f, interstagePole = 0.0f;
+        float bodyPole = 0.0f, postPole = 0.0f, attackPole = 0.0f, releasePole = 0.0f;
+        float envelope = 0.0f;
+        int kind = 0;
+
+        void prepare (double sampleRate, int model) noexcept
+        {
+            kind = model;
+            const auto pole = [sampleRate] (double hz)
+            {
+                return static_cast<float> (std::exp (-2.0 * pi * std::min (hz, sampleRate * 0.40) / sampleRate));
+            };
+            const std::array<double, 3> inputHz { 38.0, 85.0, 65.0 };
+            const std::array<double, 3> postHz { 10500.0, 8800.0, 7600.0 };
+            inputPole = pole (inputHz[static_cast<std::size_t> (kind)]);
+            bandPole = pole (kind == 0 ? 180.0 : (kind == 1 ? 1900.0 : 330.0));
+            interstagePole = pole (kind == 1 ? 150.0 : 220.0);
+            bodyPole = pole (130.0);
+            postPole = pole (postHz[static_cast<std::size_t> (kind)]);
+            attackPole = static_cast<float> (std::exp (-1.0 / (sampleRate * 0.008)));
+            releasePole = static_cast<float> (std::exp (-1.0 / (sampleRate * 0.12)));
+            if (kind == 0)
+            {
+                character.configure (Biquad::peak, sampleRate, 650.0, 0.6, 1.0);
+                presence.configure (Biquad::highShelf, sampleRate, 3200.0, 0.7071, 1.2);
+            }
+            else if (kind == 1)
+            {
+                character.configure (Biquad::peak, sampleRate, 1300.0, 0.75, 2.8);
+                presence.configure (Biquad::highShelf, sampleRate, 2800.0, 0.7071, 1.8);
+            }
+            else
+            {
+                character.configure (Biquad::peak, sampleRate, 650.0, 0.75, -3.5);
+                presence.configure (Biquad::peak, sampleRate, 3200.0, 0.7, 1.6);
+            }
+            reset();
+        }
+
+        void reset() noexcept
+        {
+            inputHigh.reset(); lowBand.reset(); interstageHigh.reset(); bodyLow.reset(); postLow.reset();
+            character.reset(); presence.reset(); envelope = 0.0f;
+        }
+
+        static float tube (float x, float bias) noexcept
+        {
+            // Subtract the exact zero-input operating point to keep reset/silence
+            // deterministic even for asymmetrically biased clipping stages.
+            return std::tanh (x + bias) - std::tanh (bias);
+        }
+
+        float tick (float input, float gain) noexcept
+        {
+            auto x = inputHigh.high (input, inputPole);
+            const auto low = lowBand.low (x, bandPole);
+            float output = 0.0f;
+            if (kind == 0)
+            {
+                // Boutique high-headroom clean voice inspired by Classic Reverb:
+                // broad low-mid body, gentle tube break-up and a restrained sag.
+                x = character.tick (x + 0.14f * low);
+                const auto preamp = tube (x * (1.0f + 0.22f * gain), 0.025f);
+                output = tube (preamp * 1.18f, 0.012f) / (1.18f + 0.025f * gain);
+            }
+            else if (kind == 1)
+            {
+                // JCM800-inspired upper-mid attack and two asymmetric gain
+                // stages, with interstage bass tightening before power clipping.
+                const auto focused = character.tick (x + 0.30f * (x - low));
+                const auto preamp = tube (focused * (2.0f + 2.8f * gain), 0.12f);
+                const auto coupled = interstageHigh.high (preamp, interstagePole);
+                output = 0.66f * tube (coupled * (1.6f + 0.08f * gain), 0.045f);
+            }
+            else
+            {
+                // Dual Rectifier-inspired cascaded high gain, a tightened
+                // clipping input, scooped low mids and post-gain low-end body.
+                const auto focused = x - 0.38f * low;
+                const auto first = tube (focused * (3.0f + 3.8f * gain), 0.08f);
+                const auto coupled = interstageHigh.high (first, interstagePole);
+                const auto second = tube (coupled * (2.2f + 0.12f * gain), 0.17f);
+                output = 0.64f * std::tanh (second * 1.8f);
+                output = character.tick (output + 0.18f * bodyLow.low (output, bodyPole));
+            }
+            const auto level = std::abs (output);
+            const auto pole = level > envelope ? attackPole : releasePole;
+            envelope = zap (level + pole * (envelope - level));
+            const auto sag = kind == 0 ? 0.10f : (kind == 1 ? 0.22f : 0.28f);
+            output /= 1.0f + sag * envelope;
+            return postLow.low (presence.tick (output), postPole);
+        }
+    };
+
     struct Channel
     {
         Fir up, down;
-        OnePole preHigh, driveTone, dc, delayDamp;
+        OnePole preHigh, dc, delayDamp;
         Biquad bass, mid, treble;
+        std::array<DriveVoice, 3> drives;
+        std::array<AmpVoice, 3> amps;
         std::array<Cabinet, 3> cabs;
         DelayLine delay;
         std::array<Comb, 4> combs;
@@ -228,8 +387,10 @@ class DspEngine
         std::size_t dryPosition = 0;
         void reset() noexcept
         {
-            up.reset(); down.reset(); preHigh.reset(); driveTone.reset(); dc.reset(); delayDamp.reset();
+            up.reset(); down.reset(); preHigh.reset(); dc.reset(); delayDamp.reset();
             bass.reset(); mid.reset(); treble.reset();
+            for (auto& drive : drives) drive.reset();
+            for (auto& amp : amps) amp.reset();
             for (auto& cabinet : cabs) cabinet.reset();
             delay.reset();
             for (auto& comb : combs) comb.reset();
@@ -282,7 +443,13 @@ public:
         {
             auto& channel = channels[c];
             channel.delay.prepare (static_cast<std::size_t> (std::ceil (rate * 1.1)) + 4);
-            for (int model = 0; model < 3; ++model) channel.cabs[static_cast<std::size_t> (model)].prepare (rate, model);
+            for (int model = 0; model < 3; ++model)
+            {
+                const auto m = static_cast<std::size_t> (model);
+                channel.cabs[m].prepare (rate, model);
+                channel.drives[m].prepare (rate * 2.0, model);
+                channel.amps[m].prepare (rate * 2.0, model);
+            }
             for (std::size_t i = 0; i < combLengths.size(); ++i)
                 channel.combs[i].prepare (static_cast<std::size_t> (std::lround ((combLengths[i] + 31.0 * c) * rate / 44100.0)));
             for (std::size_t i = 0; i < allpassLengths.size(); ++i)
@@ -439,8 +606,14 @@ private:
         inputGain = dbToGain (current[index (Param::input)]);
         outputGain = dbToGain (current[index (Param::output)]);
         gateThreshold = dbToGain (current[index (Param::gateThreshold)]);
-        const auto toneHz = 1200.0 + 900.0 * current[index (Param::driveTone)];
-        driveTonePole = static_cast<float> (std::exp (-2.0 * pi * std::min (toneHz, rate * 0.40) / (rate * 2.0)));
+        driveLevelGain = dbToGain (current[index (Param::driveLevel)]);
+        const auto tone = current[index (Param::driveTone)] * 0.1f;
+        const std::array<double, 3> toneHz {
+            1000.0 + 5000.0 * tone, 1800.0 + 7200.0 * tone, 700.0 + 5800.0 * tone
+        };
+        for (std::size_t model = 0; model < 3; ++model)
+            driveTonePoles[model] = static_cast<float> (std::exp (
+                -2.0 * pi * std::min (toneHz[model], rate * 0.40) / (rate * 2.0)));
         for (auto& channel : channels)
         {
             channel.bass.configure (Biquad::lowShelf, rate, 140.0, 0.7071, current[index (Param::bass)]);
@@ -452,19 +625,15 @@ private:
     float nonlinear (Channel& channel, float x) noexcept
     {
         x = channel.preHigh.high (x, preHighPole);
-        const auto driveAmount = 1.0f + current[index (Param::drive)] * 2.3f;
-        const auto driven = std::tanh (x * driveAmount) * (0.70f / std::sqrt (driveAmount) + 0.30f);
-        const auto toneFiltered = channel.driveTone.low (driven, driveTonePole);
-        x = interpolate (x, toneFiltered, current[index (Param::driveEnabled)]);
-        const auto gain = current[index (Param::ampGain)];
-        const auto cleanGain = 1.0f + 0.30f * gain;
-        const auto clean = std::tanh (x * cleanGain) / std::sqrt (cleanGain);
-        const auto crunchGain = 2.0f + 1.6f * gain;
-        const auto crunch = 0.64f * std::tanh (1.6f * std::tanh (x * crunchGain));
-        const auto leadGain = 3.0f + 3.4f * gain;
-        const auto biased = std::tanh (x * leadGain + 0.14f) - 0.13909245f;
-        const auto lead = 0.60f * std::tanh (2.1f * biased);
-        return selectModel ({ clean, crunch, lead }, current[index (Param::ampModel)]);
+        std::array<float, 3> driveValues {}, ampValues {};
+        // Keep every voice's filter/envelope history alive while crossfading.
+        for (std::size_t model = 0; model < 3; ++model)
+            driveValues[model] = channel.drives[model].tick (x, current[index (Param::drive)], driveTonePoles[model]);
+        const auto driven = selectModel (driveValues, current[index (Param::driveModel)]) * driveLevelGain;
+        x = interpolate (x, driven, current[index (Param::driveEnabled)]);
+        for (std::size_t model = 0; model < 3; ++model)
+            ampValues[model] = channel.amps[model].tick (x, current[index (Param::ampGain)]);
+        return selectModel (ampValues, current[index (Param::ampModel)]);
     }
 
     ParameterValues target = defaultValues(), current = defaultValues();
@@ -476,9 +645,10 @@ private:
     int controlCounter = 0;
     float smoothingPole = 0.0f, bypassPole = 0.0f, delayTimePole = 0.0f;
     float envelopeAttack = 0.0f, envelopeRelease = 0.0f, gateAttack = 0.0f, gateRelease = 0.0f;
-    float preHighPole = 0.0f, driveTonePole = 0.0f, dcPole = 0.0f, delayDampPole = 0.0f;
+    float preHighPole = 0.0f, dcPole = 0.0f, delayDampPole = 0.0f;
+    std::array<float, 3> driveTonePoles {};
     float gateThreshold = 0.001f, gateEnvelope = 0.0f, gateGain = 0.0f;
-    float inputGain = 1.0f, outputGain = 0.25118864f;
+    float inputGain = 1.0f, outputGain = 0.25118864f, driveLevelGain = 1.0f;
     float inputPeak = 0.0f, outputPeak = 0.0f, gateReduction = 0.0f;
 };
 }

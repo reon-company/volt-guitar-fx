@@ -1,17 +1,19 @@
 # VOLT Guitar FX — macOS 빌드·설치
 
-이 프로젝트는 실제 오디오를 처리하는 C++ 플러그인입니다. 기본 macOS 빌드는 Apple Silicon과 Intel을 함께 포함한 Universal 바이너리이며 VST3, AU, 단독 앱을 생성합니다. 저장소에는 소스를 보관하고, 성공한 GitHub Actions 빌드는 설치할 수 있는 ZIP을 제공합니다. 실제 확인 결과는 [프로젝트 검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
+VOLT Guitar FX v0.2.0은 앱 자체에서 모노 기타 입력, 스테레오 이펙트 출력과 튜너를 처리하는 C++/JUCE 네이티브 macOS 앱입니다. 기본 빌드는 Apple Silicon과 Intel을 함께 포함하는 Universal이며, 독립 실행 앱과 VST3·AU 플러그인을 생성합니다. 저장소에는 소스를 보관하고 성공한 GitHub Actions 빌드는 앱 전용 ZIP과 전체 패키지 ZIP을 제공합니다. 기존 [빌드 #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358)는 v0.1.0의 결과이며, 버전별 실제 확인 범위는 [검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
 
-## 완성된 ZIP을 받은 경우 — 빌드 없이 설치
+## 완성된 앱 ZIP을 받은 경우 — 바로 실행
 
 이미 빌드된 ZIP에는 **CMake, Xcode, Apple Command Line Tools가 필요하지 않습니다.** 아래 1절부터의 개발 도구 준비와 빌드 과정은 소스에서 직접 빌드할 때만 진행합니다.
 
-1. [저장소 Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 성공한 **Build macOS VST3 AU and Standalone** 실행의 **VOLT-Guitar-FX-macOS-universal** 아티팩트를 내려받습니다.
-2. 다운로드한 아티팩트 ZIP을 풀고, 안에 있는 `VOLT-Guitar-FX-macOS.zip`도 풉니다. 최종 폴더 안에 세 가지 번들과 `Install.command`, `Validate.command`가 있습니다.
-3. DAW를 종료한 후 `Install.command`를 실행합니다. 터미널에 `bash`와 공백을 입력하고 해당 파일을 끌어 놓은 다음 Return을 눌러도 됩니다.
-4. 설치 후 `Validate.command`를 같은 방식으로 실행하면 설치된 번들의 서명·아키텍처와 AU를 검사합니다. DAW를 다시 열고 플러그인을 검색합니다.
+1. [저장소 Actions](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)의 해당 버전 성공 실행에서 **VOLT-Guitar-FX-App-macOS-universal** 아티팩트를 받습니다.
+2. 아티팩트 ZIP 안의 `VOLT-Guitar-FX-App-macOS-Universal.zip`을 풉니다. 이 앱 전용 ZIP을 이미 받았다면 바로 압축을 풀면 됩니다.
+3. **VOLT Guitar FX.app**을 **응용 프로그램** 또는 `~/Applications` 폴더로 끌어 놓고 두 번 클릭합니다.
+4. **Audio Settings**에서 입력 장치와 기타 입력 한 채널, 출력 장치와 출력 두 채널을 선택합니다. 오디오 입력 권한을 허용한 뒤 **Start Monitoring**을 누릅니다.
 
-설치 위치와 오디오 연결은 아래 3절 또는 [완성 ZIP 설치·사용 안내](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/INSTALL_MACOS.md)에 있습니다. ZIP 안의 단독 앱은 `~/Applications/VOLT Guitar FX.app`에 설치됩니다. Universal 빌드의 실행 대상은 macOS 11 이상이며, ad-hoc 서명된 빌드에는 Apple Developer ID 서명과 공증이 포함되지 않습니다.
+앱 전용 ZIP은 플러그인 설치 스크립트나 DAW가 필요하지 않습니다. 앱은 처음 열 때 모니터링이 꺼져 있고 **Stop Monitoring**으로 출력을 멈춥니다. 튜너는 이펙트 전 입력의 음 이름·주파수·센트 오차를 A4=440Hz 기준으로 표시하며, 모니터링이 꺼져 있어도 동작합니다. 자세한 사용법은 [독립 앱 안내](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/STANDALONE_MACOS.md)에 있습니다.
+
+VST3·AU를 설치하려면 **VOLT-Guitar-FX-macOS-universal** 아티팩트의 `VOLT-Guitar-FX-macOS.zip`을 사용하고 아래 3절의 `Install.command` 절차를 진행합니다. Universal 빌드는 macOS 11 이상을 대상으로 하며, ad-hoc 서명에 Apple Developer ID 서명과 공증은 포함하지 않습니다.
 
 ## 1. 준비
 
@@ -36,7 +38,7 @@ bash scripts/build-macos.command
 bash Build-and-Install.command
 ```
 
-스크립트는 Release 구성 → Universal 빌드 → DSP 테스트 → 번들별 로컬 ad-hoc 서명 및 서명 검증 → ZIP 패키징을 순서대로 수행합니다. 설치는 별도 단계이며, 빌드만으로 기존 DAW 플러그인을 바꾸지 않습니다.
+스크립트는 Release 구성 → Universal 빌드 → DSP·튜너 테스트 → 번들별 로컬 ad-hoc 서명 및 서명 검증 → ZIP 패키징을 순서대로 수행합니다. 설치는 별도 단계이며, 빌드만으로 기존 DAW 플러그인을 바꾸지 않습니다.
 
 생성 결과:
 
@@ -48,6 +50,7 @@ dist/VOLT-Guitar-FX-macOS/
   Install.command
   Validate.command
 dist/VOLT-Guitar-FX-macOS.zip
+dist/VOLT-Guitar-FX-App-macOS-Universal.zip
 ```
 
 첫 빌드는 JUCE 다운로드 및 컴파일 때문에 시간이 걸립니다. 메모리가 부족한 Mac에서는 `VOLT_JOBS=2 bash scripts/build-macos.command`로 동시 작업 수를 줄일 수 있습니다.
@@ -66,7 +69,9 @@ VOLT_JUCE_PATH="/absolute/path/to/JUCE" bash scripts/build-macos.command
 
 ## 3. 설치와 실행
 
-사용 중인 DAW를 종료한 후 실행합니다.
+**독립 앱만 사용할 때:** 앱 전용 ZIP의 `VOLT Guitar FX.app`을 응용 프로그램 또는 `~/Applications` 폴더로 옮겨 실행합니다. 개발 도구와 DAW는 필요하지 않습니다.
+
+**VST3·AU까지 설치할 때:** 실행 중인 VOLT 앱과 DAW를 종료한 뒤 전체 패키지의 설치 스크립트를 실행합니다.
 
 ```bash
 bash dist/VOLT-Guitar-FX-macOS/Install.command
@@ -80,13 +85,15 @@ bash dist/VOLT-Guitar-FX-macOS/Install.command
 
 관리자 권한은 필요하지 않습니다. 같은 이름의 기존 번들이 있으면 `~/Library/Application Support/VOLT Guitar FX/Install Backups/` 아래에 날짜별로 보존합니다. 설치 후 DAW를 다시 실행해 플러그인을 재검색합니다. 표기 제조사는 **VOLT Audio**, 플러그인 이름은 **VOLT Guitar FX**입니다.
 
-오디오 인터페이스의 악기 입력에 기타를 연결하고 DAW 오디오 트랙에 플러그인을 삽입합니다. 해당 트랙 입력을 선택하고 입력 모니터링을 켭니다. 단독 앱에서는 Options의 오디오 설정에서 장치와 입력·출력 채널을 고릅니다. macOS에서 오디오 입력 권한을 요청하면 허용합니다. 인터페이스의 직접 모니터링과 DAW 모니터링을 함께 켜면 dry와 wet이 겹칠 수 있습니다.
+독립 앱에서는 **Audio Settings**에서 기타를 꽂은 입력 한 채널(Input 1 또는 Input 2)과 좌우 출력 두 채널을 선택합니다. **Start Monitoring**으로 연주를 듣고 **Stop Monitoring**으로 앱 출력을 멈춥니다. 모노 입력은 양쪽 출력에 전달되며, 딜레이와 리버브에서 스테레오 공간감을 만듭니다. macOS 오디오 입력 권한을 요청하면 허용합니다.
 
-**단독 앱의 첫 실행은 오디오 입력이 음소거되어 있습니다.** 외장 인터페이스와 기타 입력을 선택한 다음 **Options → Audio/MIDI Settings → Mute audio input** 체크를 해제합니다. JUCE가 내장 마이크와 스피커 사이의 피드백을 막기 위해 적용하는 초기 설정입니다. 기타는 인터페이스 입력을 사용하고, 모니터 출력은 헤드폰이나 연결된 모니터 스피커로 지정합니다.
+**앱을 열면 모니터링은 꺼져 있습니다.** 튜너는 출력 모니터링과 별개로 원래 기타 입력을 분석해 음 이름·주파수·센트 오차를 표시합니다. 입력 장치가 연결되어 있다면 모니터링을 켜지 않고도 튜닝할 수 있습니다. 기준음은 A4=440Hz입니다.
+
+DAW를 사용할 때는 기타 입력을 사용하는 오디오 트랙에 플러그인을 삽입하고 해당 트랙의 입력 모니터링을 켭니다. 인터페이스 자체의 직접 모니터링을 함께 켜면 원음과 처리음이 동시에 들릴 수 있습니다.
 
 ## 4. macOS 확인
 
-설치 후 아래 명령으로 코드 서명, 번들 아키텍처, AU 검증을 실행합니다.
+전체 패키지를 설치한 후 아래 명령으로 코드 서명, 번들 아키텍처, AU 검증을 실행합니다. 앱 전용 ZIP을 실행하는 데 AU 설치·검증은 필요하지 않습니다.
 
 ```bash
 bash scripts/validate-macos.command
@@ -104,7 +111,12 @@ AU만 따로 확인하려면:
 
 ## 5. GitHub Actions 자동 빌드
 
-저장소의 `.github/workflows/build-macos.yml`이 자동 빌드를 정의합니다. 워크플로는 macOS runner에서 두 CPU 아키텍처를 빌드하고 DSP·플러그인 통합 테스트, 설치, AU 검증을 수행한 뒤 ZIP을 Artifacts로 보관합니다. 각 실행의 성공 여부는 [Actions 실행 기록](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 확인할 수 있습니다.
+저장소의 `.github/workflows/build-macos.yml`이 자동 빌드를 정의합니다. 워크플로는 macOS runner에서 두 CPU 아키텍처를 빌드하고 DSP·튜너·플러그인 통합 테스트, 설치, AU 검증을 수행한 뒤 ZIP을 Artifacts로 보관합니다. 각 실행의 성공 여부는 [Actions 실행 기록](https://github.com/reon-company/volt-guitar-fx/actions/workflows/build-macos.yml)에서 확인할 수 있습니다.
+
+| 아티팩트 | 배포 ZIP | 용도 |
+|---|---|---|
+| `VOLT-Guitar-FX-App-macOS-universal` | `VOLT-Guitar-FX-App-macOS-Universal.zip` | 독립 앱을 응용 프로그램 폴더에 옮겨 실행 |
+| `VOLT-Guitar-FX-macOS-universal` | `VOLT-Guitar-FX-macOS.zip` | VST3·AU·앱 전체 설치 |
 
 수동 실행 경로는 저장소 **Actions → Build macOS VST3 AU and Standalone → Run workflow**입니다. 자동 빌드는 해당 저장소의 `main` 또는 `master` push와 pull request에도 연결되어 있습니다. 배포용 비밀키나 인증서는 필요하지 않습니다. 결과물은 ad-hoc 서명된 개발용 빌드입니다.
 

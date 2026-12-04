@@ -38,6 +38,13 @@ jobs:
             build/macos/auval.log
           if-no-files-found: error
           retention-days: 30
+      - name: Upload standalone macOS app
+        uses: actions/upload-artifact@v4
+        with:
+          name: VOLT-Guitar-FX-App-macOS-universal
+          path: dist/VOLT-Guitar-FX-App-macOS-Universal.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: Preserve build and validation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,7 +54,9 @@ jobs:
             macos-build.log
             build/macos/auval.log
             build/macos/Testing/Temporary/LastTest.log
+            build/macos/ui-captures/*.png
             dist/VOLT-Guitar-FX-macOS.zip
+            dist/VOLT-Guitar-FX-App-macOS-Universal.zip
           if-no-files-found: warn
           retention-days: 14
 

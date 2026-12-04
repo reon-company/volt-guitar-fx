@@ -10,7 +10,8 @@ enum class Param : std::size_t
     input, gateThreshold, gateEnabled, drive, driveTone, driveEnabled,
     ampGain, ampModel, bass, mid, treble, cabModel, cabEnabled,
     delayTime, delayFeedback, delayMix, delayEnabled,
-    reverbSize, reverbMix, reverbEnabled, output, bypass, count
+    reverbSize, reverbMix, reverbEnabled, output, bypass,
+    driveModel, driveLevel, count
 };
 
 struct ParameterSpec
@@ -19,7 +20,7 @@ struct ParameterSpec
     const char* name;
     const char* unit;
     float minimum, maximum, initial, step;
-    enum Kind { continuous, boolean, ampChoice, cabChoice } kind;
+    enum Kind { continuous, boolean, ampChoice, cabChoice, driveChoice } kind;
 };
 
 inline constexpr std::size_t parameterCount = static_cast<std::size_t>(Param::count);
@@ -45,7 +46,9 @@ inline constexpr std::array<ParameterSpec, parameterCount> parameterSpecs {{
     { "reverbMix",     "Reverb mix",      "%",    0,60, 14, 0.1f, ParameterSpec::continuous },
     { "reverbEnabled", "Reverb enabled",  "",     0, 1, 1, 1, ParameterSpec::boolean },
     { "output",        "Output",          "dB", -36, 6,-12, 0.1f, ParameterSpec::continuous },
-    { "bypass",        "Bypass",          "",     0, 1, 0, 1, ParameterSpec::boolean }
+    { "bypass",        "Bypass",          "",     0, 1, 0, 1, ParameterSpec::boolean },
+    { "driveModel",    "Drive model",     "",     0, 2, 0, 1, ParameterSpec::driveChoice },
+    { "driveLevel",    "Drive level",     "dB", -18,18, 0, 0.1f, ParameterSpec::continuous }
 }};
 
 using ParameterValues = std::array<float, parameterCount>;
@@ -57,6 +60,8 @@ inline constexpr ParameterValues defaultValues() noexcept
     return result;
 }
 
-inline constexpr std::array<const char*, 3> ampNames { "Glass Clean", "British Crunch", "Modern Lead" };
+inline constexpr std::array<const char*, 3> ampNames { "Two-Rock Style", "Marshall Style", "Mesa/Boogie Style" };
+inline constexpr std::array<const char*, 3> ampTargets { "Classic Reverb", "JCM800", "Dual Rectifier" };
+inline constexpr std::array<const char*, 3> driveNames { "TS9 Style", "Centaur Style", "RAT Style" };
 inline constexpr std::array<const char*, 3> cabNames { "Open 1x12", "Vintage 2x12", "Modern 4x12" };
 }

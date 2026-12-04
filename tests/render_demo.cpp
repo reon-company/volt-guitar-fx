@@ -102,7 +102,7 @@ int main (int argc, char** argv)
         const auto dry = synthesize();
         writeWav (destination / "00_synthetic_plucked_dry.wav", dry);
         constexpr std::array<int, 4> presets { 0, 2, 3, 4 };
-        constexpr std::array<const char*, 4> filenames { "01_glass_bloom.wav", "02_brit_rhythm.wav", "03_modern_lead.wav", "04_ambient_glass.wav" };
+        constexpr std::array<const char*, 4> filenames { "01_two_rock_clean.wav", "02_marshall_crunch.wav", "03_mesa_lead.wav", "04_ambient_two_rock.wav" };
         for (std::size_t item = 0; item < presets.size(); ++item)
         {
             const auto& preset = volt::factoryPresets[static_cast<std::size_t> (presets[item])];
