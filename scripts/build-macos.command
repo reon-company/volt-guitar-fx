@@ -55,7 +55,7 @@ for spec in "VST3:VOLT Guitar FX.vst3" "AU:VOLT Guitar FX.component" "Standalone
     ditto "$source_bundle" "$staging_dir/$bundle"
     codesign --force --sign - --timestamp=none "$staging_dir/$bundle"
     codesign --verify --deep --strict "$staging_dir/$bundle"
-    lipo -verify_arch "${requested_architectures[@]}" "$staging_dir/$bundle/Contents/MacOS/VOLT Guitar FX"
+    lipo "$staging_dir/$bundle/Contents/MacOS/VOLT Guitar FX" -verify_arch "${requested_architectures[@]}"
     lipo -info "$staging_dir/$bundle/Contents/MacOS/VOLT Guitar FX"
 done
 
