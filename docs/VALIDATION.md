@@ -2,22 +2,51 @@
 
 ## v0.2.0 — 독립 앱, 튜너, 앰프·페달 모델
 
-확인일: 2026-12-04. 아래의 Linux 개발 검증을 마쳤습니다. 이 변경의 macOS Universal 결과는 해당 커밋의 Actions 실행으로 확인하며, 완료 후 이 절에 기록합니다. 아래 v0.1.0의 성공 기록을 새 버전 검증 결과로 대신하지 않습니다.
+확인일: 2026-12-04. **[GitHub Actions 빌드 #4](https://github.com/reon-company/volt-guitar-fx/actions/runs/47339248863)가 성공했습니다.** Apple Silicon macOS 15.8.2에서 VST3·AU·독립 앱을 Universal로 빌드하고, 테스트·사용자 폴더 설치·서명 검사·Apple AU 검증을 모두 통과했습니다.
 
-| 항목 | 현재 확인 범위 |
+- 바이너리 소스 커밋: `b3a0f671e24f19d6cc60d06f214c4f309bd438c7`.
+- 환경: macOS 15.8.2 arm64, Xcode 16.4, AppleClang 17.0.0.17000013.
+- 세 번들 모두 버전 **0.2.0**, CPU 코드 **arm64 + x86_64**. macOS 배포 대상은 11.0입니다.
+- [macOS CTest 원문](test-logs/macos-v0.2.0-ctest.txt), [AU 검증 원문](test-logs/macos-v0.2.0-auval.txt), [배포 파일 검증·해시](test-logs/macos-v0.2.0-artifacts.json).
+
+### 결과
+
+| 항목 | 결과와 실제 확인 범위 |
 |---|---|
-| DSP 회귀 검사 | 108개 통과; 새 3×3 페달·앰프 조합, bypass, boost, 서로 다른 배음·입력 강약 반응, 극단 자동화 포함 |
-| 튜너 검사 | 134개 통과; 44.1/48/96kHz, 기타 음역, detune, 배음 신호, 무음·잡음, worker·timeout·reset |
+| macOS Universal 빌드 | VST3·AU·Standalone 생성 및 두 CPU slice 확인 |
+| DSP 회귀 검사 | **108개 통과**; 새 3×3 페달·앰프 조합, bypass, boost, 배음·입력 강약 반응, 극단 자동화 포함 |
+| 튜너 검사 | **134개 통과**; 44.1/48/96kHz, 기타 음역, detune, 배음 신호, 무음·잡음, worker·timeout·reset |
+| Processor·UI 통합 검사 | **7개 섹션 / 2,154 assertions 통과**; 모노 라우팅, 자동화, 상태·프리셋, schema migration, UI attachment |
+| CTest 전체 | 3개 suite 모두 성공, 실패 0 |
 | 실시간 할당 | DSP process/setParameters 및 tuner pushMono에서 감시한 C++ new/new[] 0회 |
-| C++ 구문 검사 | StandaloneApp, PluginEditor, PluginProcessor, plugin_tests를 캐시된 JUCE 헤더로 검사하여 통과 |
-| 스크립트·변경 형식 | build 스크립트 bash -n 및 git diff --check 통과 |
-| macOS 전체 빌드·통합 검사 | 이 버전의 native Actions 실행 결과 기록 예정 |
+| 코드 서명 | 세 번들과 앱 전용 패키지의 ad-hoc 서명 검증 통과 |
+| 설치 | 빌드용 Mac 계정의 VST3·Components·Applications 폴더에 설치 완료 |
+| Apple AU 검증 | `auval -v aufx Vgfx Volt`: **AU VALIDATION SUCCEEDED** |
+| 화면 렌더링 | macOS에서 1180×760, 944×608 PNG 생성; 새 3개 페달 노브·모델 선택과 전체 배치 육안 확인 |
+| ZIP 무결성 | GitHub artifact SHA-256 일치, 내부 ZIP CRC 검사, 번들 버전·실행 권한·마이크 권한 항목 확인 |
+| 두 패키지의 앱 | 독립 앱 ZIP과 전체 ZIP의 앱 실행 파일 SHA-256이 동일 |
+| Linux 개발 검사 | DSP·튜너 CTest 통과, StandaloneApp·Editor·Processor·통합 검사 소스 구문 검사 통과 |
 
-독립 앱은 한 입력 채널을 양쪽 출력에 전달합니다. 튜너는 이펙트 전에 입력을 받아 모니터링을 꺼도 분석합니다. 튜너의 정확도 검사는 합성 시험 신호에서 수행했으며 실제 기타·오디오 인터페이스의 모든 입력 조건에 대한 보장은 아닙니다.
+### 전달 파일
 
-새 앰프·페달은 자체 알고리즘으로 구현한 음색입니다. 실제 JCM800, Dual Rectifier, Classic Reverb, TS9, Centaur, RAT와의 측정 일치도 검사는 수행하지 않았습니다.
+| 파일 | 크기 | SHA-256 |
+|---|---:|---|
+| `VOLT_Guitar_FX_App_macOS_Universal_v0.2.0.zip` | 7,542,794 bytes | `55cd96ba19f3c190cb0df06d5d12b6760b2e7999f3f58f09559856c9c53cf412` |
+| `VOLT_Guitar_FX_macOS_Universal_v0.2.0.zip` | 20,429,191 bytes | `b8d410c6b1aa45d5bb1d85d67fd6ea5abac7b2c60226498265ae25dd00ffc399` |
 
-호스트 상태는 schema 2와 24개 파라미터로 저장합니다. schema 1의 기존 22개 항목을 검증한 뒤 TS9 Style과 Level 0 dB를 추가합니다. 기존 ID·순서·AU version hint를 보존하고 추가 두 항목에는 새 version hint를 사용합니다. 알고리즘 변경으로 이전 버전과 음색은 달라질 수 있습니다.
+전달 파일은 Actions가 만든 ZIP의 내용을 바꾸지 않고 버전이 보이도록 파일명만 변경했습니다. 앱 전용 ZIP에는 `.app`과 한국어 사용 안내가 있으며, 전체 ZIP에는 앱·VST3·AU와 사용자 폴더 설치 스크립트가 있습니다.
+
+### 새 동작의 검증 범위
+
+독립 앱은 한 입력 채널을 양쪽 출력에 전달합니다. Processor 통합 검사에서 standalone 기본 mono→stereo bus와 한 입력의 좌우 실제 출력 동작을 확인했습니다. 튜너는 이펙트 전에 입력을 받아 모니터링을 꺼도 분석하는 별도 callback 경로에 연결했습니다. 입력/출력 장치 선택, 모니터링 start/stop, callback 종료 수명은 코드 검토로 확인했습니다. 실제 외장 오디오 인터페이스로 연주하거나 독립 앱 창에서 장치를 조작한 실기기 검사는 수행하지 않았습니다.
+
+튜너의 주파수 정확도 검사는 합성 시험 신호에서 수행했습니다. 44.1/48/96kHz의 표준 기타 6현, low B, drop D, 높은 E, detune 및 배음 신호에서 검사 기준을 통과했습니다. 실제 기타·오디오 인터페이스의 모든 입력 조건에서 같은 정확도를 보장하는 측정은 아닙니다.
+
+새 앰프·페달은 자체 알고리즘으로 구현한 음색입니다. 9개 조합의 36쌍 출력 차이, Centaur 저게인 부스트, 앰프 앞 Level에 따른 포화 증가, RAT의 더 강한 고조파, 앰프별 압축 정도 차이를 합성 신호로 확인했습니다. 실제 JCM800, Dual Rectifier, Classic Reverb, TS9, Centaur, RAT와의 측정 일치도 검사는 수행하지 않았습니다.
+
+호스트 상태는 schema 2와 24개 파라미터로 저장합니다. 고정된 schema 1 fixture의 기존 22개 항목을 검증한 뒤 TS9 Style과 Level 0 dB를 추가하는 binary state·`.volt` migration 검사를 통과했습니다. 기존 ID·순서·AU version hint를 보존하고 추가 두 항목에는 새 version hint를 사용합니다. 알고리즘 변경으로 이전 버전과 음색은 달라질 수 있습니다.
+
+Apple Silicon에서 테스트와 AU를 실행했습니다. Intel 코드는 크로스 컴파일 후 slice를 확인했으며 별도 Intel Mac이나 macOS 11 실기기에서 실행한 결과는 아닙니다. 사용자 개인 Mac에 원격 설치한 상태도 아닙니다. Apple Developer ID 서명·공증은 적용하지 않았습니다.
 
 ## v0.1.0 — 이전 빌드 기록
 

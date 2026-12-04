@@ -2,7 +2,7 @@
 
 VOLT Guitar FX v0.2.0은 기타 입력과 이펙트·튜너·출력을 직접 처리하는 **독립 macOS 앱**입니다. 앱을 실행하는 데 Audition·Logic Pro 등의 프로그램이나 CMake·Xcode·Apple Command Line Tools가 필요하지 않습니다. DAW에서 사용할 VST3·AU 형식도 별도 전체 패키지에 포함합니다.
 
-Universal 빌드는 **Apple Silicon(arm64)과 Intel(x86_64)**을 함께 포함하고 **macOS 11 이상**을 대상으로 합니다. 기존 [성공한 빌드 #3](https://github.com/reon-company/volt-guitar-fx/actions/runs/47331204358)는 **v0.1.0** 결과입니다. 버전별 실제 빌드·실행 확인 범위는 [검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
+Universal 빌드는 **Apple Silicon(arm64)과 Intel(x86_64)**을 함께 포함하고 **macOS 11 이상**을 대상으로 합니다. **v0.2.0 [빌드 #4](https://github.com/reon-company/volt-guitar-fx/actions/runs/47339248863)**에서 Universal 빌드·설치·AU 검증을 통과했습니다. 버전별 실제 빌드·실행 확인 범위는 [검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
 
 프로젝트 저장소: [reon-company/volt-guitar-fx](https://github.com/reon-company/volt-guitar-fx)
 
