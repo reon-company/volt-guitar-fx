@@ -274,6 +274,26 @@ class DspEngine
         }
     };
 
+    struct PedalChain
+    {
+        std::array<DriveVoice, 3> drives;
+        DriveVoice centaur, rat;
+
+        void prepare (double sampleRate) noexcept
+        {
+            for (int model = 0; model < 3; ++model)
+                drives[static_cast<std::size_t> (model)].prepare (sampleRate, model);
+            centaur.prepare (sampleRate, 1);
+            rat.prepare (sampleRate, 2);
+        }
+
+        void reset() noexcept
+        {
+            for (auto& drive : drives) drive.reset();
+            centaur.reset(); rat.reset();
+        }
+    };
+
     struct AmpVoice
     {
         OnePole inputHigh, lowBand, interstageHigh, bodyLow, postLow;
@@ -377,7 +397,7 @@ class DspEngine
         Fir up, down;
         OnePole preHigh, dc, delayDamp;
         Biquad bass, mid, treble;
-        std::array<DriveVoice, 3> drives;
+        std::array<PedalChain, 6> pedalChains;
         std::array<AmpVoice, 3> amps;
         std::array<Cabinet, 3> cabs;
         DelayLine delay;
@@ -389,7 +409,7 @@ class DspEngine
         {
             up.reset(); down.reset(); preHigh.reset(); dc.reset(); delayDamp.reset();
             bass.reset(); mid.reset(); treble.reset();
-            for (auto& drive : drives) drive.reset();
+            for (auto& chain : pedalChains) chain.reset();
             for (auto& amp : amps) amp.reset();
             for (auto& cabinet : cabs) cabinet.reset();
             delay.reset();
@@ -447,9 +467,9 @@ public:
             {
                 const auto m = static_cast<std::size_t> (model);
                 channel.cabs[m].prepare (rate, model);
-                channel.drives[m].prepare (rate * 2.0, model);
                 channel.amps[m].prepare (rate * 2.0, model);
             }
+            for (auto& chain : channel.pedalChains) chain.prepare (rate * 2.0);
             for (std::size_t i = 0; i < combLengths.size(); ++i)
                 channel.combs[i].prepare (static_cast<std::size_t> (std::lround ((combLengths[i] + 31.0 * c) * rate / 44100.0)));
             for (std::size_t i = 0; i < allpassLengths.size(); ++i)
@@ -464,6 +484,8 @@ public:
         for (auto& channel : channels) channel.reset();
         current = target;
         for (std::size_t i = 0; i < parameterCount; ++i) smoothState[i] = target[i];
+        orderWeights.fill (0.0);
+        orderWeights[targetOrder] = 1.0;
         gateEnvelope = 0.0f; gateGain = 0.0f;
         inputPeak = outputPeak = 0.0f;
         gateReduction = 0.0f;
@@ -481,6 +503,7 @@ public:
             target[i] = std::isfinite (parameters[i])
                       ? std::clamp (parameters[i], spec.minimum, spec.maximum) : spec.initial;
         }
+        targetOrder = static_cast<std::size_t> (std::lround (target[index (Param::pedalOrder)]));
     }
 
     void process (float* const* data, int numChannels, int numSamples) noexcept
@@ -597,6 +620,18 @@ private:
             if (std::abs (smoothState[i] - target[i]) < 1.0e-7) smoothState[i] = target[i];
             current[i] = static_cast<float> (smoothState[i]);
         }
+        // Fade directly toward the selected routing, without sweeping through
+        // unrelated order indices. A changed target retains the current mix.
+        // Keeping the selected weight as the remainder preserves a unit sum.
+        double otherWeights = 0.0;
+        for (std::size_t order = 0; order < orderWeights.size(); ++order)
+            if (order != targetOrder)
+            {
+                orderWeights[order] *= static_cast<double> (smoothingPole);
+                if (orderWeights[order] < 1.0e-7) orderWeights[order] = 0.0;
+                otherWeights += orderWeights[order];
+            }
+        orderWeights[targetOrder] = 1.0 - otherWeights;
     }
 
     void updateControl() noexcept
@@ -607,6 +642,8 @@ private:
         outputGain = dbToGain (current[index (Param::output)]);
         gateThreshold = dbToGain (current[index (Param::gateThreshold)]);
         driveLevelGain = dbToGain (current[index (Param::driveLevel)]);
+        centaurLevelGain = dbToGain (current[index (Param::centaurLevel)]);
+        ratLevelGain = dbToGain (current[index (Param::ratLevel)]);
         const auto tone = current[index (Param::driveTone)] * 0.1f;
         const std::array<double, 3> toneHz {
             1000.0 + 5000.0 * tone, 1800.0 + 7200.0 * tone, 700.0 + 5800.0 * tone
@@ -614,6 +651,12 @@ private:
         for (std::size_t model = 0; model < 3; ++model)
             driveTonePoles[model] = static_cast<float> (std::exp (
                 -2.0 * pi * std::min (toneHz[model], rate * 0.40) / (rate * 2.0)));
+        const auto centaurTone = current[index (Param::centaurTone)] * 0.1f;
+        centaurTonePole = static_cast<float> (std::exp (
+            -2.0 * pi * std::min (1800.0 + 7200.0 * centaurTone, rate * 0.40) / (rate * 2.0)));
+        const auto ratTone = current[index (Param::ratTone)] * 0.1f;
+        ratTonePole = static_cast<float> (std::exp (
+            -2.0 * pi * std::min (700.0 + 5800.0 * ratTone, rate * 0.40) / (rate * 2.0)));
         for (auto& channel : channels)
         {
             channel.bass.configure (Biquad::lowShelf, rate, 140.0, 0.7071, current[index (Param::bass)]);
@@ -625,12 +668,50 @@ private:
     float nonlinear (Channel& channel, float x) noexcept
     {
         x = channel.preHigh.high (x, preHighPole);
-        std::array<float, 3> driveValues {}, ampValues {};
-        // Keep every voice's filter/envelope history alive while crossfading.
-        for (std::size_t model = 0; model < 3; ++model)
-            driveValues[model] = channel.drives[model].tick (x, current[index (Param::drive)], driveTonePoles[model]);
-        const auto driven = selectModel (driveValues, current[index (Param::driveModel)]) * driveLevelGain;
-        x = interpolate (x, driven, current[index (Param::driveEnabled)]);
+        std::array<float, 6> ordered {};
+        // Every routing owns independent filters and is kept warm. Routing
+        // changes crossfade completed chains instead of reusing filter history
+        // for a different signal path. All three pedals share the 2x FIR pair.
+        for (std::size_t order = 0; order < ordered.size(); ++order)
+        {
+            auto& chain = channel.pedalChains[order];
+            auto value = x;
+            for (const auto pedal : pedalOrders[order])
+            {
+                if (pedal == 0)
+                {
+                    std::array<float, 3> driveValues {};
+                    for (std::size_t model = 0; model < driveValues.size(); ++model)
+                        driveValues[model] = chain.drives[model].tick (
+                            value, current[index (Param::drive)], driveTonePoles[model]);
+                    const auto driven = selectModel (driveValues, current[index (Param::driveModel)]) * driveLevelGain;
+                    value = interpolate (value, driven, current[index (Param::driveEnabled)]);
+                }
+                else if (pedal == 1)
+                {
+                    const auto driven = chain.centaur.tick (
+                        value, current[index (Param::centaurDrive)], centaurTonePole) * centaurLevelGain;
+                    value = interpolate (value, driven, current[index (Param::centaurEnabled)]);
+                }
+                else
+                {
+                    const auto driven = chain.rat.tick (
+                        value, current[index (Param::ratDrive)], ratTonePole) * ratLevelGain;
+                    value = interpolate (value, driven, current[index (Param::ratEnabled)]);
+                }
+            }
+            ordered[order] = value;
+        }
+        if (orderWeights[targetOrder] == 1.0)
+            x = ordered[targetOrder];
+        else
+        {
+            double mixed = 0.0;
+            for (std::size_t order = 0; order < ordered.size(); ++order)
+                mixed += static_cast<double> (ordered[order]) * orderWeights[order];
+            x = static_cast<float> (mixed);
+        }
+        std::array<float, 3> ampValues {};
         for (std::size_t model = 0; model < 3; ++model)
             ampValues[model] = channel.amps[model].tick (x, current[index (Param::ampGain)]);
         return selectModel (ampValues, current[index (Param::ampModel)]);
@@ -638,6 +719,8 @@ private:
 
     ParameterValues target = defaultValues(), current = defaultValues();
     std::array<double, parameterCount> smoothState {};
+    std::array<double, 6> orderWeights { 1.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    std::size_t targetOrder = 0;
     std::array<Channel, 2> channels;
     std::array<float, firLength> taps {};
     double rate = 48000.0;
@@ -647,6 +730,8 @@ private:
     float envelopeAttack = 0.0f, envelopeRelease = 0.0f, gateAttack = 0.0f, gateRelease = 0.0f;
     float preHighPole = 0.0f, dcPole = 0.0f, delayDampPole = 0.0f;
     std::array<float, 3> driveTonePoles {};
+    float centaurTonePole = 0.0f, centaurLevelGain = 1.0f;
+    float ratTonePole = 0.0f, ratLevelGain = 1.0f;
     float gateThreshold = 0.001f, gateEnvelope = 0.0f, gateGain = 0.0f;
     float inputGain = 1.0f, outputGain = 0.25118864f, driveLevelGain = 1.0f;
     float inputPeak = 0.0f, outputPeak = 0.0f, gateReduction = 0.0f;

@@ -15,7 +15,7 @@ constexpr int designHeight = 760;
 #if defined(JucePlugin_VersionString)
 constexpr const char* pluginVersion = JucePlugin_VersionString;
 #else
-constexpr const char* pluginVersion = "0.2.0";
+constexpr const char* pluginVersion = "0.3.0";
 #endif
 const juce::Colour background { 0xff141619 };
 const juce::Colour surface { 0xff1c1f23 };
@@ -87,7 +87,8 @@ public:
     {
         auto bounds = juce::Rectangle<float> (static_cast<float> (x), static_cast<float> (y),
                                              static_cast<float> (width), static_cast<float> (height));
-        const auto radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f - 8.0f;
+        const bool compact = juce::jmin (bounds.getWidth(), bounds.getHeight()) < 100.0f;
+        const auto radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f - (compact ? 4.0f : 8.0f);
         const auto centre = bounds.getCentre();
         const auto angle = start + value * (end - start);
         const auto ringRadius = radius - 1.0f;
@@ -103,7 +104,7 @@ public:
         g.strokePath (fill, juce::PathStrokeType (2.8f, juce::PathStrokeType::curved,
                                                 juce::PathStrokeType::rounded));
 
-        const auto dialRadius = radius - 8.0f;
+        const auto dialRadius = radius - (compact ? 5.0f : 8.0f);
         const auto dial = juce::Rectangle<float> (dialRadius * 2.0f, dialRadius * 2.0f)
                              .withCentre (centre);
         g.setColour (juce::Colours::black.withAlpha (0.38f));
@@ -315,18 +316,20 @@ struct VoltAudioProcessorEditor::Impl
     VoltLookAndFeel look;
     Canvas canvas;
     juce::TooltipWindow tooltip { &editor, 700 };
-    juce::ComboBox presets, ampModel, cabinet, driveModel;
+    juce::ComboBox presets, ampModel, cabinet, driveModel, pedalOrder;
     juce::TextButton save { "SAVE" }, load { "LOAD" };
+    juce::TextButton allPedalsOn { "ALL ON" }, allPedalsOff { "ALL OFF" };
     BypassButton bypass;
-    juce::ToggleButton gateOn, driveOn, cabinetOn, delayOn, reverbOn;
+    juce::ToggleButton gateOn, driveOn, centaurOn, ratOn, cabinetOn, delayOn, reverbOn;
     juce::Slider input, gate, output;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttons;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> faders;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ampAttachment, cabAttachment, driveAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ampAttachment, cabAttachment, driveAttachment, orderAttachment;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::String lastPresetName, statusMessage;
-    int statusTicks = 0, inputClipTicks = 0, outputClipTicks = 0, ampIndex = 1, cabIndex = 1;
+    int statusTicks = 0, inputClipTicks = 0, outputClipTicks = 0, ampIndex = 1, cabIndex = 1, orderIndex = 0;
+    std::array<int, 3> pedalX { 24, 407, 790 };
     float inputLevel = 0.0f, outputLevel = 0.0f, reduction = 0.0f;
 
     Impl (VoltAudioProcessorEditor& parent, VoltAudioProcessor& p) : editor (parent), processor (p)
@@ -374,12 +377,31 @@ struct VoltAudioProcessorEditor::Impl
 
         driveModel.setName ("Drive model");
         driveModel.setTitle ("Drive model");
-        driveModel.setTooltip ("Choose a drive voicing inspired by TS9, Klon Centaur or RAT. Use Level to set how hard it drives the amplifier.");
+        driveModel.setTooltip ("Drive 1: choose TS9-, Centaur- or RAT-inspired voicing. Pedal order controls its position relative to the independent Centaur and RAT pedals.");
         for (std::size_t i = 0; i < volt::driveNames.size(); ++i)
             driveModel.addItem (volt::driveNames[i], static_cast<int> (i + 1));
         canvas.addAndMakeVisible (driveModel);
         driveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
             (processor.parameters, "driveModel", driveModel);
+
+        pedalOrder.setName ("Pedal order");
+        pedalOrder.setTitle ("Pedal order");
+        pedalOrder.setTooltip ("Choose the left-to-right signal order of all three pedals before the amplifier. Each pedal keeps its own settings and on/off state.");
+        for (std::size_t i = 0; i < volt::pedalOrderNames.size(); ++i)
+            pedalOrder.addItem (volt::pedalOrderNames[i], static_cast<int> (i + 1));
+        canvas.addAndMakeVisible (pedalOrder);
+        orderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+            (processor.parameters, "pedalOrder", pedalOrder);
+        allPedalsOn.setName ("All pedals on");
+        allPedalsOn.setTitle ("All pedals on");
+        allPedalsOn.setTooltip ("Turn Drive 1, Centaur and RAT on together. Their settings and order stay unchanged.");
+        allPedalsOff.setName ("All pedals off");
+        allPedalsOff.setTitle ("All pedals off");
+        allPedalsOff.setTooltip ("Turn Drive 1, Centaur and RAT off together. Their settings and order stay unchanged.");
+        allPedalsOn.onClick = [this] { setAllPedalsEnabled (true); };
+        allPedalsOff.onClick = [this] { setAllPedalsEnabled (false); };
+        canvas.addAndMakeVisible (allPedalsOn);
+        canvas.addAndMakeVisible (allPedalsOff);
 
         cabinet.setName ("Cabinet model");
         cabinet.setTitle ("Cabinet model");
@@ -392,6 +414,11 @@ struct VoltAudioProcessorEditor::Impl
 
         addSwitch (gateOn, "gateEnabled", "Noise gate on/off");
         addSwitch (driveOn, "driveEnabled", "Drive pedal on/off");
+        driveOn.setTooltip ("Drive 1 on/off. Stack this selectable drive with the independent Centaur and RAT pedals in the selected order.");
+        addSwitch (centaurOn, "centaurEnabled", "Centaur pedal on/off");
+        centaurOn.setTooltip ("Independent Centaur-inspired pedal on/off. Its position follows Pedal order; its Drive, Tone and Level settings stay with this pedal.");
+        addSwitch (ratOn, "ratEnabled", "RAT pedal on/off");
+        ratOn.setTooltip ("Independent RAT-inspired distortion on/off. Turn all three pedals on to stack them in the selected order.");
         addSwitch (cabinetOn, "cabEnabled", "Cabinet filter on/off");
         addSwitch (delayOn, "delayEnabled", "Delay on/off");
         addSwitch (reverbOn, "reverbEnabled", "Reverb on/off");
@@ -400,18 +427,30 @@ struct VoltAudioProcessorEditor::Impl
         addKnob (volt::Param::bass, "BASS", "Low-frequency tone control.");
         addKnob (volt::Param::mid, "MID", "Mid-frequency tone control.");
         addKnob (volt::Param::treble, "TREBLE", "High-frequency tone control.");
-        addKnob (volt::Param::drive, "DRIVE", "Pedal gain and distortion before the amplifier.");
-        addKnob (volt::Param::driveTone, "TONE", "Pedal brightness. Higher values add more high frequencies.");
+        addKnob (volt::Param::drive, "DRIVE", "Drive 1 gain and distortion at its selected position in the pedal chain.");
+        addKnob (volt::Param::driveTone, "TONE", "Drive 1 brightness. Higher values add more high frequencies.");
         addKnob (volt::Param::delayTime, "TIME", "Delay time in milliseconds. Free-running; no tempo sync.");
         addKnob (volt::Param::delayFeedback, "FEEDBACK", "Amount of delayed sound fed back into the delay.");
         addKnob (volt::Param::delayMix, "MIX", "Balance of dry and delayed sound.");
         addKnob (volt::Param::reverbSize, "SIZE", "Reverberation space and decay character.");
         addKnob (volt::Param::reverbMix, "MIX", "Balance of dry and reverberated sound.");
-        addKnob (volt::Param::driveLevel, "LEVEL", "Drive pedal output level in dB, before the amplifier. This also changes amplifier saturation.");
+        addKnob (volt::Param::driveLevel, "LEVEL", "Drive 1 output level in dB. Higher levels push the next enabled pedal or amplifier harder.");
+        addKnob (volt::Param::centaurDrive, "DRIVE", "Independent Centaur pedal gain and distortion.");
+        addKnob (volt::Param::centaurTone, "TONE", "Centaur brightness. Higher values add more high frequencies.");
+        addKnob (volt::Param::centaurLevel, "LEVEL", "Centaur output level in dB, feeding the next enabled pedal or amplifier.");
+        addKnob (volt::Param::ratDrive, "DRIVE", "Independent RAT pedal gain and distortion.");
+        addKnob (volt::Param::ratTone, "TONE", "RAT brightness. Higher values add more high frequencies.");
+        addKnob (volt::Param::ratLevel, "LEVEL", "RAT output level in dB, feeding the next enabled pedal or amplifier.");
 
         addFader (input, volt::Param::input, "Input gain before the gate and amplifier.");
         addFader (gate, volt::Param::gateThreshold, "Noise gate threshold. Lower values preserve quieter notes.");
         addFader (output, volt::Param::output, "Final output gain after all effects.");
+        pedalOrder.onChange = [this]
+        {
+            orderIndex = juce::jlimit (0, 5, pedalOrder.getSelectedItemIndex());
+            layoutPedals();
+            canvas.repaint();
+        };
         layout();
         tick();
     }
@@ -428,6 +467,17 @@ struct VoltAudioProcessorEditor::Impl
         auto knob = std::make_unique<Knob> (processor.parameters, param, label, help);
         canvas.addAndMakeVisible (*knob);
         knobs.push_back (std::move (knob));
+    }
+
+    void setAllPedalsEnabled (bool enabled)
+    {
+        for (const auto* id : { "driveEnabled", "centaurEnabled", "ratEnabled" })
+            if (auto* parameter = processor.parameters.getParameter (id))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
+                parameter->endChangeGesture();
+            }
     }
 
     void addSwitch (juce::ToggleButton& button, const char* id, const juce::String& help)
@@ -466,26 +516,46 @@ struct VoltAudioProcessorEditor::Impl
         load.setBounds (712, 38, 64, 38);
         save.setBounds (786, 38, 64, 38);
         bypass.setBounds (982, 29, 174, 47);
-        ampModel.setBounds (48, 291, 307, 34);
-        for (int i = 0; i < 4; ++i) knobs[static_cast<std::size_t> (i)]->setBounds (410 + i * 178, 162, 152, 166);
-        driveOn.setBounds (240, 385, 39, 27);
-        cabinetOn.setBounds (526, 385, 39, 27);
-        delayOn.setBounds (813, 385, 39, 27);
-        reverbOn.setBounds (1099, 385, 39, 27);
-        driveModel.setBounds (42, 416, 237, 32);
-        knobs[4]->setBounds (38, 458, 78, 126);
-        knobs[5]->setBounds (121, 458, 78, 126);
-        knobs[11]->setBounds (204, 458, 78, 126);
-        cabinet.setBounds (329, 443, 236, 33);
-        knobs[6]->setBounds (611, 445, 77, 141);
-        knobs[7]->setBounds (697, 445, 77, 141);
-        knobs[8]->setBounds (783, 445, 77, 141);
-        knobs[9]->setBounds (900, 445, 113, 141);
-        knobs[10]->setBounds (1025, 445, 113, 141);
-        input.setBounds (101, 636, 244, 34);
-        gateOn.setBounds (399, 640, 39, 26);
-        gate.setBounds (511, 636, 231, 34);
-        output.setBounds (860, 636, 277, 34);
+        ampModel.setBounds (48, 232, 307, 28);
+        for (int i = 0; i < 4; ++i)
+            knobs[static_cast<std::size_t> (i)]->setBounds (410 + i * 178, 139, 152, 125);
+        pedalOrder.setBounds (174, 280, 400, 28);
+        allPedalsOn.setBounds (966, 280, 90, 28);
+        allPedalsOff.setBounds (1066, 280, 90, 28);
+        layoutPedals();
+        cabinetOn.setBounds (339, 510, 35, 28);
+        delayOn.setBounds (722, 510, 35, 28);
+        reverbOn.setBounds (1105, 510, 35, 28);
+        cabinet.setBounds (129, 510, 205, 28);
+        knobs[6]->setBounds (421, 536, 108, 108);
+        knobs[7]->setBounds (536, 536, 108, 108);
+        knobs[8]->setBounds (651, 536, 108, 108);
+        knobs[9]->setBounds (818, 536, 144, 108);
+        knobs[10]->setBounds (984, 536, 144, 108);
+        input.setBounds (101, 666, 244, 30);
+        gateOn.setBounds (399, 670, 39, 26);
+        gate.setBounds (511, 666, 231, 30);
+        output.setBounds (860, 666, 277, 30);
+    }
+
+    void layoutPedals()
+    {
+        const auto& order = volt::pedalOrders[static_cast<std::size_t> (orderIndex)];
+        for (std::size_t slot = 0; slot < order.size(); ++slot)
+            pedalX[static_cast<std::size_t> (order[slot])] = 24 + static_cast<int> (slot) * 383;
+
+        const std::array<juce::ToggleButton*, 3> switches { &driveOn, &centaurOn, &ratOn };
+        constexpr std::array<std::array<std::size_t, 3>, 3> pedalKnobs {{
+            { 4, 5, 11 }, { 12, 13, 14 }, { 15, 16, 17 }
+        }};
+        for (std::size_t pedal = 0; pedal < pedalX.size(); ++pedal)
+        {
+            switches[pedal]->setBounds (pedalX[pedal] + 315, 330, 35, 28);
+            for (std::size_t knob = 0; knob < pedalKnobs[pedal].size(); ++knob)
+                knobs[pedalKnobs[pedal][knob]]->setBounds
+                    (pedalX[pedal] + 14 + static_cast<int> (knob) * 115, 362, 108, 119);
+        }
+        driveModel.setBounds (pedalX[0] + 104, 330, 205, 28);
     }
 
     void choosePresetFile (bool saving)
@@ -564,6 +634,12 @@ struct VoltAudioProcessorEditor::Impl
         if (outputClipTicks > 0) --outputClipTicks;
         ampIndex = juce::jlimit (0, 2, static_cast<int> (processor.parameters.getRawParameterValue ("ampModel")->load()));
         cabIndex = juce::jlimit (0, 2, static_cast<int> (processor.parameters.getRawParameterValue ("cabModel")->load()));
+        const auto selectedOrder = juce::jlimit (0, 5, static_cast<int> (processor.parameters.getRawParameterValue ("pedalOrder")->load()));
+        if (selectedOrder != orderIndex)
+        {
+            orderIndex = selectedOrder;
+            layoutPedals();
+        }
         bypass.setButtonText (bypass.getToggleState() ? "BYPASSED" : "EFFECTS ON");
         const auto current = processor.getCurrentPresetName();
         if (current != lastPresetName)
@@ -585,8 +661,9 @@ struct VoltAudioProcessorEditor::Impl
         g.fillRoundedRectangle (area, 12.0f);
         g.setColour (enabled ? juce::Colour (0xff494238) : line);
         g.drawRoundedRectangle (area.reduced (0.5f), 12.0f, 1.0f);
-        tracked (g, number + " / " + heading, area.withPosition (area.getX() + 18.0f, area.getY() + 17.0f)
-                        .withSize (180.0f, 18.0f), 10.0f, enabled ? accent : muted);
+        tracked (g, (number.isEmpty() ? juce::String {} : number + " / ") + heading,
+                 area.withPosition (area.getX() + 18.0f, area.getY() + 17.0f)
+                        .withSize (area.getWidth() - 90.0f, 18.0f), 10.0f, enabled ? accent : muted);
         text (g, detail, { area.getX() + 18.0f, area.getY() + 42.0f, area.getWidth() - 36.0f, 22.0f },
               19.0f, ivory, true);
     }
@@ -623,16 +700,16 @@ struct VoltAudioProcessorEditor::Impl
         g.setColour (line);
         g.drawHorizontalLine (98, 24.0f, 1156.0f);
 
-        const juce::Rectangle<float> ampArea { 24, 116, 1132, 236 };
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2826), 24, 116,
-                                                juce::Colour (0xff1c1f23), 750, 350, false));
+        const juce::Rectangle<float> ampArea { 24, 108, 1132, 162 };
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2826), 24, 108,
+                                                juce::Colour (0xff1c1f23), 750, 270, false));
         g.fillRoundedRectangle (ampArea, 14.0f);
         g.setColour (juce::Colour (0xff4b443a));
         g.drawRoundedRectangle (ampArea.reduced (0.5f), 14.0f, 1.0f);
-        tracked (g, "01 / AMPLIFIER", { 48, 136, 300, 18 }, 10.0f, accent);
-        tracked (g, "PREAMP & TONE", { 420, 136, 500, 18 }, 10.0f, muted);
+        tracked (g, "AMPLIFIER / AFTER PEDALS", { 48, 120, 300, 18 }, 10.0f, accent);
+        tracked (g, "PREAMP & TONE", { 420, 120, 500, 18 }, 10.0f, muted);
         g.setColour (line);
-        g.drawVerticalLine (381, 142.0f, 325.0f);
+        g.drawVerticalLine (381, 128.0f, 258.0f);
 
         const std::array<juce::String, 3> first { "TWO-ROCK", "MARSHALL", "MESA/BOOGIE" };
         const std::array<juce::String, 3> second { "CLASSIC REVERB", "JCM800", "DUAL RECTIFIER" };
@@ -642,36 +719,63 @@ struct VoltAudioProcessorEditor::Impl
             "Dual Rectifier-inspired high gain."
         };
         const auto idx = static_cast<std::size_t> (ampIndex);
-        text (g, first[idx], { 48, 167, 310, 43 }, 36.0f, ivory, true);
-        text (g, second[idx], { 48, 207, 310, 43 }, ampIndex == 1 ? 36.0f : 30.0f, accent, true);
-        text (g, descriptions[idx], { 50, 256, 308, 18 }, 11.5f, muted);
+        text (g, first[idx], { 48, 142, 310, 31 }, 28.0f, ivory, true);
+        text (g, second[idx], { 48, 174, 310, 30 }, ampIndex == 1 ? 26.0f : 24.0f, accent, true);
+        text (g, descriptions[idx], { 50, 207, 308, 16 }, 10.8f, muted);
 
-        card (g, { 24, 370, 273, 242 }, "02", "DRIVE PEDAL", {}, driveOn.getToggleState());
-        card (g, { 310, 370, 273, 242 }, "03", "CABINET", "Find your voice.", cabinetOn.getToggleState());
-        card (g, { 597, 370, 273, 242 }, "04", "DELAY", "Let it echo.", delayOn.getToggleState());
-        card (g, { 883, 370, 273, 242 }, "05", "REVERB", "Make some space.", reverbOn.getToggleState());
-        tracked (g, "DRIVE / TONE / LEVEL", { 42, 590, 237, 12 }, 8.0f, muted);
-        tracked (g, "FREE TIME / STEREO", { 615, 590, 220, 12 }, 8.0f, muted);
-        tracked (g, "DIFFUSED / STEREO", { 901, 590, 220, 12 }, 8.0f, muted);
+        tracked (g, "PEDAL ORDER", { 24, 280, 140, 28 }, 10.0f, accent);
+        text (g, "Left to right. Independent pedal switches.",
+              { 598, 280, 344, 28 }, 11.0f, muted);
+        const std::array<juce::String, 3> pedalHeadings { "DRIVE 1", "CENTAUR", "RAT" };
+        const std::array<bool, 3> pedalEnabled {
+            driveOn.getToggleState(), centaurOn.getToggleState(), ratOn.getToggleState()
+        };
+        for (std::size_t pedal = 0; pedal < pedalX.size(); ++pedal)
+        {
+            const auto x = static_cast<float> (pedalX[pedal]);
+            card (g, { x, 320, 366, 170 }, {}, pedalHeadings[pedal], {}, pedalEnabled[pedal]);
+            if (pedal > 0)
+            {
+                const juce::Rectangle<float> modelArea { x + 104.0f, 330, 205, 28 };
+                g.setColour (juce::Colour (0xff24272b));
+                g.fillRoundedRectangle (modelArea, 6.0f);
+                text (g, pedal == 1 ? "Centaur Style" : "RAT Style",
+                      modelArea.reduced (12.0f, 0.0f), 13.0f, ivory);
+            }
+        }
+        for (const float x : { 394.0f, 777.0f })
+        {
+            juce::Path arrow;
+            arrow.startNewSubPath (x, 397.0f);
+            arrow.lineTo (x + 6.0f, 403.0f);
+            arrow.lineTo (x, 409.0f);
+            g.setColour (accent.withAlpha (0.7f));
+            g.strokePath (arrow, juce::PathStrokeType (1.6f));
+        }
+        card (g, { 24, 500, 366, 150 }, {}, "CABINET", {}, cabinetOn.getToggleState());
+        card (g, { 407, 500, 366, 150 }, {}, "DELAY", {}, delayOn.getToggleState());
+        card (g, { 790, 500, 366, 150 }, {}, "REVERB", {}, reverbOn.getToggleState());
+        tracked (g, "FREE TIME / STEREO", { 517, 517, 190, 18 }, 8.0f, muted);
+        tracked (g, "DIFFUSED / STEREO", { 900, 517, 190, 18 }, 8.0f, muted);
 
         // Cabinet illustration changes between one, two and four speakers.
-        auto grille = juce::Rectangle<float> (361, 492, 171, 83);
+        auto grille = juce::Rectangle<float> (80, 550, 254, 80);
         g.setColour (juce::Colour (0xff131619));
         g.fillRoundedRectangle (grille, 5.0f);
         g.setColour (line);
         g.drawRoundedRectangle (grille, 5.0f, 1.0f);
         g.setColour (juce::Colour (0xff333330));
-        for (int x = 366; x < 530; x += 5) g.drawVerticalLine (x, 497.0f, 570.0f);
+        for (int x = 85; x < 331; x += 5) g.drawVerticalLine (x, 555.0f, 625.0f);
         const int speakerCount = cabIndex == 0 ? 1 : (cabIndex == 1 ? 2 : 4);
         for (int i = 0; i < speakerCount; ++i)
         {
-            float cx = 446.5f, cy = 533.5f, radius = 30.0f;
-            if (speakerCount == 2) cx += i == 0 ? -40.0f : 40.0f;
+            float cx = 207.0f, cy = 590.0f, radius = 30.0f;
+            if (speakerCount == 2) cx += i == 0 ? -52.0f : 52.0f;
             if (speakerCount == 4)
             {
-                cx += i % 2 == 0 ? -31.0f : 31.0f;
-                cy += i < 2 ? -17.0f : 17.0f;
-                radius = 16.0f;
+                cx += i % 2 == 0 ? -40.0f : 40.0f;
+                cy += i < 2 ? -19.0f : 19.0f;
+                radius = 17.0f;
             }
             const auto circle = juce::Rectangle<float> (radius * 2, radius * 2).withCentre ({ cx, cy });
             g.setColour (juce::Colour (0xff202226));
@@ -683,39 +787,40 @@ struct VoltAudioProcessorEditor::Impl
             g.setColour (juce::Colour (0xff34373a));
             g.fillEllipse (circle.reduced (radius * 0.6f));
         }
-        tracked (g, "ALGORITHMIC CABINET", { 329, 590, 240, 12 }, 8.0f, muted);
+        text (g, "ALGORITHMIC CABINET", { 80, 635, 254, 10 }, 8.0f, muted,
+              true, juce::Justification::centred);
 
-        const juce::Rectangle<float> io { 24, 630, 1132, 88 };
+        const juce::Rectangle<float> io { 24, 660, 1132, 58 };
         g.setColour (juce::Colour (0xff191c1f));
         g.fillRoundedRectangle (io, 10.0f);
         g.setColour (line);
         g.drawRoundedRectangle (io.reduced (0.5f), 10.0f, 1.0f);
-        g.drawVerticalLine (376, 645.0f, 703.0f);
-        g.drawVerticalLine (772, 645.0f, 703.0f);
-        tracked (g, "INPUT", { 44, 644, 55, 16 }, 9.0f, muted);
-        tracked (g, "GATE", { 445, 644, 62, 16 }, 9.0f, muted);
-        tracked (g, "OUTPUT", { 794, 644, 63, 16 }, 9.0f, muted);
-        drawMeter (g, { 44, 682, 292, 7 }, inputLevel, mint, inputClipTicks > 0);
-        drawMeter (g, { 794, 682, 330, 7 }, outputLevel, mint, outputClipTicks > 0);
-        text (g, "-60", { 44, 694, 34, 12 }, 8.0f, muted);
-        text (g, "-24", { 181, 694, 34, 12 }, 8.0f, muted);
-        text (g, "0 dB", { 310, 694, 36, 12 }, 8.0f, muted);
-        text (g, "-60", { 794, 694, 34, 12 }, 8.0f, muted);
-        text (g, "-24", { 952, 694, 34, 12 }, 8.0f, muted);
-        text (g, "0 dB", { 1105, 694, 36, 12 }, 8.0f, muted);
-        tracked (g, "REDUCTION", { 416, 679, 89, 13 }, 8.0f, muted);
+        g.drawVerticalLine (376, 672.0f, 708.0f);
+        g.drawVerticalLine (772, 672.0f, 708.0f);
+        tracked (g, "INPUT", { 44, 674, 55, 14 }, 9.0f, muted);
+        tracked (g, "GATE", { 445, 674, 62, 14 }, 9.0f, muted);
+        tracked (g, "OUTPUT", { 794, 674, 63, 14 }, 9.0f, muted);
+        drawMeter (g, { 44, 701, 292, 5 }, inputLevel, mint, inputClipTicks > 0);
+        drawMeter (g, { 794, 701, 330, 5 }, outputLevel, mint, outputClipTicks > 0);
+        text (g, "-60", { 44, 708, 34, 9 }, 7.5f, muted);
+        text (g, "-24", { 181, 708, 34, 9 }, 7.5f, muted);
+        text (g, "0 dB", { 310, 708, 36, 9 }, 7.5f, muted);
+        text (g, "-60", { 794, 708, 34, 9 }, 7.5f, muted);
+        text (g, "-24", { 952, 708, 34, 9 }, 7.5f, muted);
+        text (g, "0 dB", { 1105, 708, 36, 9 }, 7.5f, muted);
+        tracked (g, "REDUCTION", { 416, 701, 89, 10 }, 8.0f, muted);
         const auto red = juce::jlimit (0.0f, 60.0f, std::abs (reduction));
         g.setColour (line);
-        g.fillRoundedRectangle (517, 683, 177, 4, 2);
+        g.fillRoundedRectangle (517, 704, 177, 4, 2);
         g.setColour (gateOn.getToggleState() ? accent : line);
-        g.fillRoundedRectangle (517, 683, 177 * red / 60.0f, 4, 2);
+        g.fillRoundedRectangle (517, 704, 177 * red / 60.0f, 4, 2);
         text (g, juce::String (gateOn.getToggleState() ? red : 0.0f, 0) + " dB",
-              { 703, 677, 42, 15 }, 10.0f, muted);
-        text (g, "Keep the note. Lose the noise.", { 416, 696, 315, 12 }, 8.5f, muted);
+              { 703, 699, 42, 12 }, 9.0f, muted);
 
         tracked (g, statusMessage.isEmpty() ? "VOLT / GUITAR EFFECTS" : statusMessage,
                  { 25, 733, 295, 14 }, 8.0f, statusMessage.isEmpty() ? muted : accent);
-        text (g, "IN  /  GATE  /  DRIVE  /  AMP  /  CAB  /  DELAY  /  REVERB  /  OUT",
+        text (g, "IN / GATE / " + juce::String (volt::pedalOrderNames[static_cast<std::size_t> (orderIndex)]).toUpperCase()
+                    + " / AMP / CAB / DELAY / REVERB / OUT",
               { 322, 733, 572, 14 }, 8.5f, muted, false, juce::Justification::centred);
         const auto rate = processor.getSampleRate();
         const auto hostInfo = rate > 0.0 ? juce::String (rate / 1000.0, 1) + " kHz  /  "

@@ -1,6 +1,6 @@
 # VOLT Guitar FX — macOS 빌드·설치
 
-VOLT Guitar FX v0.2.0은 앱 자체에서 모노 기타 입력, 스테레오 이펙트 출력과 튜너를 처리하는 C++/JUCE 네이티브 macOS 앱입니다. 기본 빌드는 Apple Silicon과 Intel을 함께 포함하는 Universal이며, 독립 실행 앱과 VST3·AU 플러그인을 생성합니다. 저장소에는 소스를 보관하고 성공한 GitHub Actions 빌드는 앱 전용 ZIP과 전체 패키지 ZIP을 제공합니다. v0.2.0 [빌드 #4](https://github.com/reon-company/volt-guitar-fx/actions/runs/47339248863)는 Universal 빌드·설치·AU 검증을 통과했습니다. 버전별 실제 확인 범위는 [검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
+VOLT Guitar FX v0.3.0은 앱 자체에서 모노 기타 입력, 스테레오 이펙트 출력과 튜너를 처리하는 C++/JUCE 네이티브 macOS 앱입니다. 기본 빌드는 Apple Silicon과 Intel을 함께 포함하는 Universal이며, 독립 실행 앱과 VST3·AU 플러그인을 생성합니다. 저장소에는 소스를 보관하고 성공한 GitHub Actions 빌드는 앱 전용 ZIP과 전체 패키지 ZIP을 제공합니다. 버전별 실제 확인 범위는 [검증 기록](https://github.com/reon-company/volt-guitar-fx/blob/main/docs/VALIDATION.md)에 표시합니다.
 
 ## 완성된 앱 ZIP을 받은 경우 — 바로 실행
 

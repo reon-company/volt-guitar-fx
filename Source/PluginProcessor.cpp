@@ -9,7 +9,8 @@
 namespace
 {
 constexpr std::size_t legacyParameterCount = 22;
-constexpr int currentStateSchema = 2;
+constexpr std::size_t version2ParameterCount = 24;
+constexpr int currentStateSchema = 3;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout VoltAudioProcessor::createParameterLayout()
@@ -18,18 +19,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoltAudioProcessor::createPa
     for (std::size_t i = 0; i < volt::parameterSpecs.size(); ++i)
     {
         const auto& spec = volt::parameterSpecs[i];
-        // AU orders parameters by version hint: append the new controls after
-        // every existing v0.1.x parameter without changing their identifiers.
-        const juce::ParameterID id { spec.id, i < legacyParameterCount ? 1 : 2 };
+        // AU orders parameters by version hint: each release appends controls
+        // after the existing parameters without changing their identifiers.
+        const auto versionHint = i < legacyParameterCount ? 1 : (i < version2ParameterCount ? 2 : 3);
+        const juce::ParameterID id { spec.id, versionHint };
         if (spec.kind == volt::ParameterSpec::boolean)
             layout.add (std::make_unique<juce::AudioParameterBool> (id, spec.name, spec.initial > 0.5f));
         else if (spec.kind == volt::ParameterSpec::ampChoice || spec.kind == volt::ParameterSpec::cabChoice
-                 || spec.kind == volt::ParameterSpec::driveChoice)
+                 || spec.kind == volt::ParameterSpec::driveChoice || spec.kind == volt::ParameterSpec::orderChoice)
         {
             juce::StringArray choices;
-            const auto& names = spec.kind == volt::ParameterSpec::ampChoice ? volt::ampNames
-                              : spec.kind == volt::ParameterSpec::cabChoice ? volt::cabNames : volt::driveNames;
-            for (const auto* name : names) choices.add (name);
+            if (spec.kind == volt::ParameterSpec::orderChoice)
+            {
+                for (const auto* name : volt::pedalOrderNames) choices.add (name);
+            }
+            else
+            {
+                const auto& names = spec.kind == volt::ParameterSpec::ampChoice ? volt::ampNames
+                                  : spec.kind == volt::ParameterSpec::cabChoice ? volt::cabNames : volt::driveNames;
+                for (const auto* name : names) choices.add (name);
+            }
             layout.add (std::make_unique<juce::AudioParameterChoice> (id, spec.name, choices, static_cast<int>(spec.initial)));
         }
         else
@@ -195,9 +204,11 @@ bool VoltAudioProcessor::restoreState (const juce::ValueTree& state)
 {
     if (! state.isValid() || ! state.hasType ("VOLT_STATE") || ! state.hasProperty ("schemaVersion")) return false;
     const auto schemaText = state.getProperty ("schemaVersion").toString();
-    const bool legacy = schemaText == "1";
-    if (! legacy && schemaText != juce::String (currentStateSchema)) return false;
-    const auto expectedParameters = legacy ? legacyParameterCount : volt::parameterCount;
+    std::size_t expectedParameters = 0;
+    if (schemaText == "1") expectedParameters = legacyParameterCount;
+    else if (schemaText == "2") expectedParameters = version2ParameterCount;
+    else if (schemaText == juce::String (currentStateSchema)) expectedParameters = volt::parameterCount;
+    else return false;
     if (state.getNumChildren() != static_cast<int> (expectedParameters)) return false;
     std::array<bool, volt::parameterCount> seen {};
     auto clean = juce::ValueTree ("VOLT_STATE");
@@ -226,8 +237,10 @@ bool VoltAudioProcessor::restoreState (const juce::ValueTree& state)
     }
     if (! std::all_of (seen.begin(), seen.begin() + static_cast<std::ptrdiff_t> (expectedParameters),
                       [] (bool present) { return present; })) return false;
-    // Schema 1 contains exactly the original 22 controls. Add only the two new
-    // controls using their defaults; never overwrite a validated legacy value.
+    // Schemas 1 and 2 contain exactly their original 22 and 24 controls. Add
+    // only absent controls with their defaults, leaving Centaur and RAT off
+    // and keeping the original pedal order.
+    // Never overwrite a validated legacy value with a current factory preset.
     for (std::size_t i = expectedParameters; i < volt::parameterCount; ++i)
     {
         juce::ValueTree parameter ("PARAM");

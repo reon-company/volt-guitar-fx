@@ -88,6 +88,29 @@ double harmonicRatio (const std::vector<float>& audio, double frequency, int fir
     return (binEnergy (frequency * 3.0) + binEnergy (frequency * 5.0))
         / std::max (1.0e-20, binEnergy (frequency));
 }
+Audio render (const volt::ParameterValues& parameters, const Audio& source, double rate = 48000.0)
+{
+    volt::DspEngine engine; engine.setParameters (parameters); engine.prepare (rate, 257);
+    auto audio = source; process (engine, audio);
+    return audio;
+}
+double relativeDifference (const Audio& a, const Audio& b, int first = 0)
+{
+    double difference = 0.0;
+    for (auto i = static_cast<std::size_t> (first); i < a[0].size(); ++i)
+    {
+        const auto delta = static_cast<double> (a[0][i]) - b[0][i];
+        difference += delta * delta;
+    }
+    return difference / std::max (1.0e-20, energy (a[0], first) + energy (b[0], first));
+}
+bool bounded (const Audio& audio)
+{
+    for (const auto& channel : audio)
+        for (const auto value : channel)
+            if (! std::isfinite (value) || std::abs (value) > 1.0f) return false;
+    return true;
+}
 }
 
 int main()
@@ -117,9 +140,10 @@ int main()
     std::puts ("PASS  bypass: 32-sample unity-aligned mono/stereo at 44.1/48/96/192 kHz");
 
     // Sample-clock coefficients must be independent of DAW block boundaries.
+    for (const std::size_t preset : { std::size_t (3), std::size_t (7), std::size_t (8) })
     {
         volt::DspEngine a, b;
-        auto p = volt::factoryPresets[3].values;
+        auto p = volt::factoryPresets[preset].values;
         a.setParameters (p); b.setParameters (p); a.prepare (48000, 512); b.prepare (48000, 1);
         auto x = sine (16011, 48000, 196, 0.25f), y = x;
         process (a, x, 512); process (b, y, 37);
@@ -140,7 +164,7 @@ int main()
             for (const auto& channel : sound) for (const auto x : channel) bounded = bounded && std::isfinite (x) && std::abs (x) <= 1.0f;
             require (bounded && energy (sound[0]) > 0.01, "factory presets produce finite bounded audio");
         }
-    std::puts ("PASS  7 factory presets across 4 sample rates");
+    std::puts ("PASS  9 factory presets across 4 sample rates");
 
     // The nine pedal/amp combinations are actual separate audio algorithms.
     // Compare a harmonic guitar-like input rather than names or enum values.
@@ -240,6 +264,288 @@ int main()
     }
     std::puts ("PASS  drive bypass/level, Centaur boost and RAT harmonic character");
 
+    // Both pedals can sound independently or in series, and bypassed controls
+    // cannot leak into the other pedal. Check all four switch combinations.
+    for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        auto p = neutral();
+        p[volt::index (volt::Param::drive)] = 2.8f;
+        p[volt::index (volt::Param::driveTone)] = 4.7f;
+        p[volt::index (volt::Param::driveLevel)] = 1;
+        p[volt::index (volt::Param::centaurDrive)] = 2;
+        p[volt::index (volt::Param::centaurTone)] = 5.4f;
+        p[volt::index (volt::Param::centaurLevel)] = 2;
+        p[volt::index (volt::Param::ampGain)] = 2;
+        p[volt::index (volt::Param::output)] = -12;
+        auto source = sine (static_cast<int> (rate * 0.16), rate, 110, 0.08f);
+        for (std::size_t i = 0; i < source[0].size(); ++i)
+        {
+            const auto harmonic = 0.025f * static_cast<float> (std::sin (6.283185307179586 * 330.0 * i / rate));
+            source[0][i] += harmonic; source[1][i] += harmonic;
+        }
+        const auto first = static_cast<int> (rate * 0.04);
+        std::array<Audio, 4> sounds;
+        for (int state = 0; state < 4; ++state)
+        {
+            p[volt::index (volt::Param::driveEnabled)] = static_cast<float> (state & 1);
+            p[volt::index (volt::Param::centaurEnabled)] = static_cast<float> ((state >> 1) & 1);
+            sounds[static_cast<std::size_t> (state)] = render (p, source, rate);
+            require (bounded (sounds[static_cast<std::size_t> (state)])
+                     && energy (sounds[static_cast<std::size_t> (state)][0], first) > 0.01,
+                     "both independent pedal switches produce finite nonzero audio at all rates");
+        }
+        for (std::size_t a = 0; a < sounds.size(); ++a)
+            for (std::size_t b = a + 1; b < sounds.size(); ++b)
+                require (relativeDifference (sounds[a], sounds[b], first) > 0.0005,
+                         "TS9 alone, Centaur alone, series stack and both bypassed are distinct");
+
+        auto changed = p;
+        changed[volt::index (volt::Param::driveEnabled)] = 0;
+        changed[volt::index (volt::Param::driveModel)] = 2;
+        changed[volt::index (volt::Param::drive)] = 10;
+        changed[volt::index (volt::Param::driveTone)] = 0;
+        changed[volt::index (volt::Param::driveLevel)] = 18;
+        require (render (changed, source, rate) == sounds[2],
+                 "bypassed first pedal controls leave active second pedal unchanged");
+
+        changed = p;
+        changed[volt::index (volt::Param::centaurEnabled)] = 0;
+        changed[volt::index (volt::Param::centaurDrive)] = 10;
+        changed[volt::index (volt::Param::centaurTone)] = 0;
+        changed[volt::index (volt::Param::centaurLevel)] = 18;
+        require (render (changed, source, rate) == sounds[1],
+                 "bypassed second pedal controls leave active first pedal unchanged");
+
+        changed[volt::index (volt::Param::driveEnabled)] = 0;
+        changed[volt::index (volt::Param::driveModel)] = 2;
+        changed[volt::index (volt::Param::drive)] = 10;
+        changed[volt::index (volt::Param::driveTone)] = 0;
+        changed[volt::index (volt::Param::driveLevel)] = -18;
+        require (render (changed, source, rate) == sounds[0],
+                 "both bypassed pedals ignore all their controls exactly");
+
+        // The second Centaur is the same voice with separate state. It must
+        // match the original Centaur in slot 1 when the other slot is off.
+        for (const float gain : { 0.0f, 2.5f, 10.0f })
+        {
+            auto firstPedal = neutral();
+            firstPedal[volt::index (volt::Param::driveEnabled)] = 1;
+            firstPedal[volt::index (volt::Param::driveModel)] = 1;
+            firstPedal[volt::index (volt::Param::drive)] = gain;
+            firstPedal[volt::index (volt::Param::driveTone)] = 3.7f;
+            firstPedal[volt::index (volt::Param::driveLevel)] = 3;
+            auto secondPedal = neutral();
+            secondPedal[volt::index (volt::Param::centaurEnabled)] = 1;
+            secondPedal[volt::index (volt::Param::centaurDrive)] = gain;
+            secondPedal[volt::index (volt::Param::centaurTone)] = 3.7f;
+            secondPedal[volt::index (volt::Param::centaurLevel)] = 3;
+            require (render (firstPedal, source, rate) == render (secondPedal, source, rate),
+                     "independent Centaur matches the existing voice at equal settings");
+            firstPedal[volt::index (volt::Param::driveModel)] = 2;
+            secondPedal = neutral();
+            secondPedal[volt::index (volt::Param::ratEnabled)] = 1;
+            secondPedal[volt::index (volt::Param::ratDrive)] = gain;
+            secondPedal[volt::index (volt::Param::ratTone)] = 3.7f;
+            secondPedal[volt::index (volt::Param::ratLevel)] = 3;
+            require (render (firstPedal, source, rate) == render (secondPedal, source, rate),
+                     "independent RAT matches the existing voice at equal settings");
+        }
+    }
+    std::puts ("PASS  independent pedal bypass, series stack and matching Centaur/RAT voices at four sample rates");
+
+    // With both pedals on, each Level changes a different point in the chain.
+    // Equal total boost cannot cancel the effect of driving the second clipper.
+    {
+        auto p = neutral();
+        p[volt::index (volt::Param::driveEnabled)] = 1;
+        p[volt::index (volt::Param::drive)] = 1;
+        p[volt::index (volt::Param::centaurEnabled)] = 1;
+        p[volt::index (volt::Param::centaurDrive)] = 5;
+        p[volt::index (volt::Param::output)] = -12;
+        const auto source = sine (19200, 48000, 300, 0.025f);
+        const auto reference = render (p, source);
+        auto boosted = p; boosted[volt::index (volt::Param::driveLevel)] = 9;
+        require (relativeDifference (render (boosted, source), reference, 9600) > 0.005,
+                 "first pedal Level independently changes the series stack");
+        boosted = p; boosted[volt::index (volt::Param::centaurLevel)] = 9;
+        require (relativeDifference (render (boosted, source), reference, 9600) > 0.005,
+                 "second pedal Level independently changes the series stack");
+        boosted[volt::index (volt::Param::driveLevel)] = 9;
+        boosted[volt::index (volt::Param::centaurLevel)] = -9;
+        require (relativeDifference (render (boosted, source), reference, 9600) > 0.005,
+                 "gain distribution between serial pedals changes tone even at equal total dB");
+
+        p = neutral();
+        p[volt::index (volt::Param::centaurEnabled)] = 1;
+        p[volt::index (volt::Param::centaurDrive)] = 0;
+        p[volt::index (volt::Param::ampModel)] = 1;
+        p[volt::index (volt::Param::ampGain)] = 3;
+        p[volt::index (volt::Param::output)] = -12;
+        const auto low = render (p, source);
+        p[volt::index (volt::Param::centaurLevel)] = 12;
+        const auto high = render (p, source);
+        require (harmonicRatio (high[0], 300, 9600) > harmonicRatio (low[0], 300, 9600) * 1.8,
+                 "second pedal Level drives amp saturation before the amp");
+    }
+    std::puts ("PASS  two independent Levels act at distinct points ahead of the amp");
+
+    // Exercise all six routings and all eight on/off combinations. Moving a
+    // bypassed pedal cannot affect the relative order or sound of active pedals.
+    for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        constexpr std::array<volt::Param, 3> switches {
+            volt::Param::driveEnabled, volt::Param::centaurEnabled, volt::Param::ratEnabled
+        };
+        auto p = neutral();
+        p[volt::index (volt::Param::drive)] = 3;
+        p[volt::index (volt::Param::driveTone)] = 6;
+        p[volt::index (volt::Param::centaurDrive)] = 4;
+        p[volt::index (volt::Param::centaurTone)] = 4.7f;
+        p[volt::index (volt::Param::centaurLevel)] = 1;
+        p[volt::index (volt::Param::ratDrive)] = 4.5f;
+        p[volt::index (volt::Param::ratTone)] = 3.8f;
+        p[volt::index (volt::Param::ratLevel)] = -4;
+        p[volt::index (volt::Param::ampGain)] = 1;
+        p[volt::index (volt::Param::output)] = -12;
+        auto source = sine (static_cast<int> (rate * 0.08), rate, 110, 0.12f);
+        for (std::size_t i = 0; i < source[0].size(); ++i)
+        {
+            const auto harmonic = static_cast<float> (
+                0.03 * std::sin (6.283185307179586 * 330.0 * i / rate)
+                + 0.02 * std::sin (6.283185307179586 * 997.0 * i / rate));
+            source[0][i] += harmonic; source[1][i] += harmonic;
+        }
+        const auto first = static_cast<int> (rate * 0.03);
+        for (int state = 0; state < 8; ++state)
+        {
+            for (int pedal = 0; pedal < 3; ++pedal)
+                p[volt::index (switches[static_cast<std::size_t> (pedal)])]
+                    = static_cast<float> ((state >> pedal) & 1);
+            std::array<Audio, 6> sounds;
+            std::array<int, 6> activeOrders {};
+            for (std::size_t order = 0; order < volt::pedalOrders.size(); ++order)
+            {
+                p[volt::index (volt::Param::pedalOrder)] = static_cast<float> (order);
+                sounds[order] = render (p, source, rate);
+                for (const auto pedal : volt::pedalOrders[order])
+                    if (((state >> pedal) & 1) != 0)
+                        activeOrders[order] = activeOrders[order] * 4 + pedal + 1;
+                require (bounded (sounds[order]) && energy (sounds[order][0], first) > 0.001,
+                         "six orders by eight switch states produce bounded audio at all rates");
+            }
+            bool identicalActiveOrders = true, changedActiveOrders = true;
+            for (std::size_t a = 0; a < sounds.size(); ++a)
+                for (std::size_t b = a + 1; b < sounds.size(); ++b)
+                    if (activeOrders[a] == activeOrders[b])
+                        identicalActiveOrders = identicalActiveOrders && sounds[a] == sounds[b];
+                    else
+                        changedActiveOrders = changedActiveOrders
+                            && relativeDifference (sounds[a], sounds[b], first) > 0.000001;
+            require (identicalActiveOrders, "moving bypassed pedals preserves the exact active signal path");
+            if (state == 3 || state == 5 || state == 6 || state == 7)
+                require (changedActiveOrders, "changing active pedal order produces a distinct waveform");
+        }
+    }
+    std::puts ("PASS  6 orders x 8 switch combinations, active-order differences and bypass invariance at four rates");
+
+    // Controls belong to pedals, not their positions. Each active Level affects
+    // the sound; the full control set of any disabled pedal is neutral.
+    {
+        constexpr std::array<volt::Param, 3> switches {
+            volt::Param::driveEnabled, volt::Param::centaurEnabled, volt::Param::ratEnabled
+        };
+        constexpr std::array<volt::Param, 3> gains {
+            volt::Param::drive, volt::Param::centaurDrive, volt::Param::ratDrive
+        };
+        constexpr std::array<volt::Param, 3> tones {
+            volt::Param::driveTone, volt::Param::centaurTone, volt::Param::ratTone
+        };
+        constexpr std::array<volt::Param, 3> levels {
+            volt::Param::driveLevel, volt::Param::centaurLevel, volt::Param::ratLevel
+        };
+        auto p = neutral();
+        for (const auto parameter : switches) p[volt::index (parameter)] = 1;
+        p[volt::index (volt::Param::drive)] = 1;
+        p[volt::index (volt::Param::centaurDrive)] = 2;
+        p[volt::index (volt::Param::ratDrive)] = 3;
+        p[volt::index (volt::Param::ratLevel)] = -6;
+        p[volt::index (volt::Param::ampGain)] = 2;
+        p[volt::index (volt::Param::output)] = -12;
+        const auto source = sine (9600, 48000, 300, 0.02f);
+        const auto reference = render (p, source);
+        for (const auto level : levels)
+        {
+            auto changed = p; changed[volt::index (level)] += 9;
+            require (relativeDifference (render (changed, source), reference, 4800) > 0.001,
+                     "each of three active pedal Levels independently changes sound");
+        }
+        for (int order = 0; order < 6; ++order)
+        {
+            p[volt::index (volt::Param::pedalOrder)] = static_cast<float> (order);
+            for (std::size_t pedal = 0; pedal < switches.size(); ++pedal)
+            {
+                auto off = p; off[volt::index (switches[pedal])] = 0;
+                auto changed = off;
+                changed[volt::index (gains[pedal])] = 10;
+                changed[volt::index (tones[pedal])] = 0;
+                changed[volt::index (levels[pedal])] = 18;
+                if (pedal == 0) changed[volt::index (volt::Param::driveModel)] = 2;
+                require (render (off, source) == render (changed, source),
+                         "disabled pedal controls are neutral at every routing position");
+            }
+            auto off = p;
+            for (const auto parameter : switches) off[volt::index (parameter)] = 0;
+            auto changed = off;
+            for (std::size_t pedal = 0; pedal < switches.size(); ++pedal)
+            {
+                changed[volt::index (gains[pedal])] = 10;
+                changed[volt::index (tones[pedal])] = 0;
+                changed[volt::index (levels[pedal])] = 18;
+            }
+            require (render (off, source) == render (changed, source),
+                     "all three bypassed pedals ignore controls in every order");
+        }
+    }
+    std::puts ("PASS  three independent Levels and pedal-owned controls across all positions");
+
+    // Sustained guitar-like excitation exercises the new preset's complete
+    // chain and stereo effects beyond a short note or impulse.
+    {
+        auto source = sine (240000, 48000, 110, 0.3f);
+        for (std::size_t i = 0; i < source[0].size(); ++i)
+        {
+            const auto envelope = static_cast<float> (std::exp (-4.0 * (i % 24000) / 24000.0));
+            const auto harmonic = 0.08f * static_cast<float> (std::sin (6.283185307179586 * 330.0 * i / 48000.0));
+            source[0][i] = source[1][i] = (source[0][i] + harmonic) * envelope;
+        }
+        const auto stacked = render (volt::factoryPresets[7].values, source);
+        require (bounded (stacked) && energy (stacked[0], 48000) > 1.0,
+                 "five-second TS9 plus Centaur factory tone remains stable and audible");
+        const auto triple = render (volt::factoryPresets[8].values, source);
+        require (bounded (triple) && energy (triple[0], 48000) > 1.0,
+                 "five-second triple-pedal factory tone remains stable and audible");
+        for (int model = 0; model < 3; ++model)
+        {
+            auto p = volt::factoryPresets[7].values;
+            p[volt::index (volt::Param::driveModel)] = static_cast<float> (model);
+            p[volt::index (volt::Param::ampModel)] = static_cast<float> (model);
+            p[volt::index (volt::Param::input)] = 24;
+            p[volt::index (volt::Param::drive)] = 10;
+            p[volt::index (volt::Param::driveLevel)] = 18;
+            p[volt::index (volt::Param::centaurDrive)] = 10;
+            p[volt::index (volt::Param::centaurLevel)] = 18;
+            p[volt::index (volt::Param::ratEnabled)] = 1;
+            p[volt::index (volt::Param::ratDrive)] = 10;
+            p[volt::index (volt::Param::ratLevel)] = 18;
+            p[volt::index (volt::Param::ampGain)] = 10;
+            p[volt::index (volt::Param::output)] = 6;
+            const auto extreme = render (p, source);
+            require (bounded (extreme) && energy (extreme[0], 48000) > 1.0,
+                     "sustained maximum three-pedal gain and boosts remain finite and bounded");
+        }
+    }
+    std::puts ("PASS  five-second stacked presets and sustained maximum three-pedal gain");
+
     // Boutique clean maintains more level dynamics than cascaded modern gain.
     {
         std::array<double, 3> dynamics {};
@@ -272,14 +578,27 @@ int main()
             p[volt::index (volt::Param::drive)] = change % 2 == 0 ? 0.0f : 10.0f;
             p[volt::index (volt::Param::driveTone)] = change % 2 == 0 ? 10.0f : 0.0f;
             p[volt::index (volt::Param::driveLevel)] = change % 2 == 0 ? 18.0f : -18.0f;
+            p[volt::index (volt::Param::driveEnabled)] = change % 4 == 0 ? 0.0f : 1.0f;
+            p[volt::index (volt::Param::centaurEnabled)] = change % 3 == 0 ? 0.0f : 1.0f;
+            p[volt::index (volt::Param::centaurDrive)] = change % 2 == 0 ? 10.0f : 0.0f;
+            p[volt::index (volt::Param::centaurTone)] = change % 2 == 0 ? 0.0f : 10.0f;
+            p[volt::index (volt::Param::centaurLevel)] = change % 2 == 0 ? 18.0f : -18.0f;
+            p[volt::index (volt::Param::ratEnabled)] = change % 4 == 0 ? 0.0f : 1.0f;
+            p[volt::index (volt::Param::ratDrive)] = change % 2 == 0 ? 0.0f : 10.0f;
+            p[volt::index (volt::Param::ratTone)] = change % 2 == 0 ? 10.0f : 0.0f;
+            p[volt::index (volt::Param::ratLevel)] = change % 2 == 0 ? -18.0f : 18.0f;
+            p[volt::index (volt::Param::pedalOrder)] = static_cast<float> ((change * 5) % 6);
             p[volt::index (volt::Param::ampGain)] = change % 2 == 0 ? 10.0f : 0.0f;
+            for (std::size_t i = 0; i < audio[0].size(); ++i)
+                audio[0][i] = audio[1][i] = 0.8f * static_cast<float> (std::sin (
+                    6.283185307179586 * 330.0 * (change * 128 + i) / rate));
             engine.setParameters (p); process (engine, audio, 128);
             for (const auto& channel : audio) for (const auto value : channel)
                 bounded = bounded && std::isfinite (value) && std::abs (value) <= 1.0f;
         }
         require (bounded, "extreme drive/amp automation stays finite at every supported sample rate");
     }
-    std::puts ("PASS  drive/amp model and boost automation at four sample rates");
+    std::puts ("PASS  rapid routing, three-pedal controls and amp automation at four sample rates");
 
     // Gate suppresses quiet noise, cabinet suppresses high-frequency content.
     {
@@ -377,9 +696,9 @@ int main()
     std::puts ("PASS  bypass transition converges exactly");
 
     const auto start = std::chrono::steady_clock::now();
-    volt::DspEngine engine; engine.setParameters (volt::factoryPresets[3].values); engine.prepare (48000, 256);
+    volt::DspEngine engine; engine.setParameters (volt::factoryPresets[8].values); engine.prepare (48000, 256);
     auto benchmark = sine (240000, 48000, 110, 0.3f); process (engine, benchmark, 256);
     const auto elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
-    std::printf ("PASS  %d checks; 5s stereo/48kHz rendered in %.3fs (%.1fx realtime, this machine only)\n", checks, elapsed, 5.0 / elapsed);
+    std::printf ("PASS  %d checks; 5s three-pedal stereo/48kHz rendered in %.3fs (%.1fx realtime, this machine only)\n", checks, elapsed, 5.0 / elapsed);
     return 0;
 }
